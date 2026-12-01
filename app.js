@@ -30,6 +30,9 @@
   let activeQueueRequestId = "";
   let xlsxLoadPromise = null;
   let serverMutationChain = Promise.resolve();
+  let recordsSyncReady = false;
+  let recordsSyncBusy = false;
+  let floatingSyncTimer = null;
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -157,6 +160,64 @@
       el.className = `notice ${kind}`;
     }
     showToast(message, kind);
+  }
+
+  function showFloatingSyncStatus(kind, message, duration) {
+    const floating = $("floatingSyncStatus");
+    if (!floating) return;
+    const recordsActive = $("recordsTab")?.classList.contains("active");
+    if (!recordsActive) {
+      floating.classList.add("hidden");
+      clearTimeout(floatingSyncTimer);
+      return;
+    }
+    clearTimeout(floatingSyncTimer);
+    floating.className = `floating-sync-status ${kind}`;
+    const messageEl = floating.querySelector(".floating-sync-message");
+    if (messageEl) messageEl.textContent = message;
+    floating.classList.remove("hidden");
+    if (duration) {
+      floatingSyncTimer = setTimeout(() => floating.classList.add("hidden"), duration);
+    }
+  }
+
+  function updateRecordsSyncStatus(success, customMessage) {
+    const isLoading = Boolean(customMessage?.includes("جاري"));
+    if (isLoading) showFloatingSyncStatus("loading", "جاري التحديث من Google Sheets...");
+    else if (success) showFloatingSyncStatus("success", "تم التحديث بنجاح", 3500);
+    else showFloatingSyncStatus("error", "فشل التحديث — تعرض البيانات المخزنة قديمًا.", 7000);
+
+    const syncStatus = $("recordsSyncStatus");
+    if (syncStatus) {
+      const isLoading = Boolean(customMessage?.includes("جاري"));
+      const hasCachedData = Boolean(localStorage.getItem(CONFIG.cacheKey));
+      syncStatus.className = `records-sync-banner ${success ? "success" : isLoading ? "loading" : "error"}`;
+      syncStatus.replaceChildren();
+      syncStatus.append(document.createTextNode(customMessage || (success
+        ? "تم التحديث."
+        : hasCachedData
+          ? "تعذر التحديث. تعرض البيانات المخزنة قديمًا."
+          : "تعذر التحديث ولا تتوفر بيانات مخزنة.")));
+      if (!success && !isLoading) {
+        const retry = document.createElement("button");
+        retry.id = "retryRecordsSyncBtn";
+        retry.className = "secondary";
+        retry.type = "button";
+        retry.textContent = "إعادة المحاولة";
+        retry.addEventListener("click", async () => {
+          retry.disabled = true;
+          await openRecordsAfterSync();
+        });
+        syncStatus.append(retry);
+      }
+      syncStatus.classList.toggle("hidden", success);
+    }
+    const lastUpdate = $("recordsLastUpdate");
+    if (lastUpdate && success) {
+      const now = new Date();
+      const time = now.toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
+      lastUpdate.textContent = `آخر تحديث: ${time}`;
+    }
   }
 
   function setConnectionBadge() {
@@ -554,9 +615,21 @@
 
   async function pullState(showMessage = false) {
     lastStateError = "";
-    if (!sessionToken()) return false;
+    recordsSyncBusy = true;
+    const hasCachedData = Boolean(localStorage.getItem(CONFIG.cacheKey));
+    updateRecordsSyncStatus(false, hasCachedData
+      ? "جاري تحديث البيانات... تظهر حاليًا البيانات المخزنة قديمًا."
+      : "جاري تحديث البيانات...");
+    if (!sessionToken()) {
+      recordsSyncBusy = false;
+      updateRecordsSyncStatus(false);
+      return false;
+    }
     if (!navigator.onLine) {
       lastStateError = "أنت غير متصل بالإنترنت.";
+      recordsSyncReady = false;
+      recordsSyncBusy = false;
+      updateRecordsSyncStatus(false);
       if (showMessage) setStatus("أنت غير متصل. يتم عرض آخر بيانات محفوظة على هذا الجهاز.", "warning");
       return false;
     }
@@ -568,11 +641,17 @@
       });
       if (!response?.ok) throw new Error(response?.error || "تعذر تحميل البيانات.");
       applyServerState(response.data);
+      recordsSyncReady = true;
+      recordsSyncBusy = false;
+      updateRecordsSyncStatus(true);
       if (showMessage) setStatus("تم تحديث البيانات من Google Sheets.", "success");
       return true;
     } catch (error) {
       lastStateError = error.message || "تعذر تحميل بيانات الحساب من Google Sheets.";
-      if (showMessage) setStatus(error.message, "error");
+      recordsSyncReady = false;
+      recordsSyncBusy = false;
+      updateRecordsSyncStatus(false);
+      if (showMessage) setStatus("تعذر تحديث البيانات الآن.", "error");
       return false;
     }
   }
@@ -605,10 +684,10 @@
 
     showToast(
       lastStateError
-        ? `تعذر تحديث البيانات الآن. ${lastStateError} يتم عرض البيانات المحفوظة إن وُجدت.`
-        : "تعذر تحديث البيانات الآن. يتم عرض البيانات المحفوظة إن وُجدت.",
+        ? "تعذر تحديث البيانات. يتم عرض آخر بيانات محفوظة."
+        : "تعذر تحديث البيانات. يتم عرض آخر بيانات محفوظة.",
       "warning",
-      7000
+      5000
     );
   }
 
@@ -676,6 +755,11 @@
     $("guestLoginPrompt")?.classList.toggle("hidden", !show);
   }
 
+  async function openRecordsAfterSync() {
+    if (recordsSyncBusy) return;
+    await pullState(false);
+  }
+
   function switchTab(tabId) {
     if (["newTripTab", "extraDayTab", "recordsTab", "settlementTab", "adminTab"].includes(tabId) && !state.user) {
       openLogin();
@@ -685,14 +769,20 @@
       alert("هذه الصفحة متاحة للمشرف فقط.");
       return;
     }
+    $("appTabs")?.classList.toggle("hidden", tabId === "homeTab");
     document.querySelectorAll(".tab-btn").forEach((button) => button.classList.toggle("active", button.dataset.tab === tabId));
     document.querySelectorAll(".tab-panel").forEach((panel) => panel.classList.toggle("active", panel.id === tabId));
+    if (tabId !== "recordsTab") $("floatingSyncStatus")?.classList.add("hidden");
     if (tabId === "recordsTab") {
       currentPage = 1;
       extraCurrentPage = 1;
       renderTrips();
       renderExtraDays();
-      pullState(false);
+      if (recordsSyncBusy) {
+        showFloatingSyncStatus("loading", "جاري التحديث من Google Sheets...");
+      } else {
+        openRecordsAfterSync();
+      }
     }
     if (tabId === "extraDayTab") {
       renderExtraDays();
@@ -834,6 +924,7 @@
   }
 
   async function bulkReview(type, status, button) {
+    if (!recordsSyncReady) return showToast("حدّث السجل أولًا.", "warning");
     if (!isAdmin()) return showToast("مراجعة السجلات متاحة للمشرف فقط.", "error");
     if (type !== "extra") return showToast("مراجعة بدل السفر ملغاة.", "error");
     const allIds = state.pendingExtraIds;
@@ -946,9 +1037,11 @@
         button.type = "button";
         button.className = "btn btn-danger btn-sm";
         button.textContent = "حذف";
+        button.disabled = !recordsSyncReady;
         button.addEventListener("click", async () => {
           if (button.dataset.actionPending === "true") return;
-          if (confirm("هل تريد حذف هذه الرحلة نهائيًا من Google Sheets؟")) {
+          if (!recordsSyncReady) return showToast("حدّث السجل أولًا.", "warning");
+          if (confirm("حذف نهائي من Google Sheets. هل أنت متأكد؟")) {
             await withButtonProgress(button, "جاري حذف الرحلة...", () =>
               runMutation("delete_trip", { id: trip.id }, "تم حذف الرحلة بنجاح."));
           }
@@ -1477,6 +1570,7 @@
       tr.appendChild(proofCell);
       const statusCell = document.createElement("td");
       statusCell.setAttribute("data-label","الحالة");
+      statusCell.className = "extra-status-cell";
       const reviewQueueItem = !item.isLocalQueue ? queuedReview("extra", item.id) : null;
       const itemStatus = displayedReviewStatus("extra", item);
       if (isAdmin() || itemStatus === "approved" || itemStatus === "rejected") {
@@ -1491,6 +1585,7 @@
           button.type = "button";
           button.className = status === "approved" ? "btn btn-success btn-sm" : "btn btn-danger btn-sm";
           button.textContent = label;
+          button.disabled = !recordsSyncReady;
           button.addEventListener("click", async () => {
             if (button.dataset.actionPending === "true") return;
             if (!confirm(status === "approved" ? "هل تريد قبول اليوم الإضافي؟" : "هل تريد رفض اليوم الإضافي؟")) return;
@@ -1505,6 +1600,7 @@
       if (isAdmin() || normalizePhone(item.ownerPhone) === normalizePhone(state.user?.phone)) {
         const cell = document.createElement("td");
         cell.setAttribute("data-label", "إجراء");
+        cell.className = "extra-action-cell";
         if (item.isLocalQueue) {
           appendQueueControls(cell, queuedRecordFor("add_extra_day", item.id));
         } else {
@@ -1512,11 +1608,12 @@
           button.type = "button";
           button.className = "btn btn-danger btn-sm";
           button.textContent = "حذف";
-          button.disabled = Boolean(reviewQueueItem);
+          button.disabled = Boolean(reviewQueueItem) || !recordsSyncReady;
           button.title = reviewQueueItem ? "ألغِ قرار المراجعة المعلّق أولًا" : "حذف سجل اليوم الإضافي";
           button.addEventListener("click", async () => {
             if (button.dataset.actionPending === "true") return;
-            if (confirm("هل تريد حذف سجل اليوم الإضافي؟")) {
+            if (!recordsSyncReady) return showToast("حدّث السجل أولًا.", "warning");
+            if (confirm("حذف نهائي من Google Sheets. هل أنت متأكد؟")) {
               await withButtonProgress(button, "جاري الحذف...", () =>
                 runMutation("delete_extra_day", { id: item.id }, "تم حذف اليوم الإضافي بنجاح."));
             }
@@ -1797,13 +1894,14 @@
     bindProgressClick($("prevTripsPageBtn"), "جاري تحديث الرحلات...", async () => { currentPage -= 1; await pullState(true); });
     bindProgressClick($("nextTripsPageBtn"), "جاري تحديث الرحلات...", async () => { currentPage += 1; await pullState(true); });
     bindProgressClick($("exportExcelBtn"), "جاري تجهيز ملف Excel...", exportExcel);
-    bindProgressClick($("syncNowBtn"), "جاري تحديث البيانات...", async () => { await pullState(true); await syncMutationQueue(); });
+    bindProgressClick($("syncNowBtn"), "جاري تحديث البيانات...", async () => { recordsSyncReady = false; const loaded = await pullState(true); if (loaded) await syncMutationQueue(); });
+    bindProgressClick($("retryRecordsSyncBtn"), "جاري إعادة المحاولة...", async () => { await openRecordsAfterSync(); });
     ["extraFromDate","extraToDate"].forEach((id) => $(id).addEventListener("change", () => { extraCurrentPage = 1; renderExtraDays(); }));
     $("extraSearchInput").addEventListener("input", () => { extraCurrentPage = 1; renderExtraDays(); });
     bindProgressClick($("prevExtraPageBtn"), "جاري تحديث الأيام الإضافية...", async () => { extraCurrentPage -= 1; await pullState(true); });
     bindProgressClick($("nextExtraPageBtn"), "جاري تحديث الأيام الإضافية...", async () => { extraCurrentPage += 1; await pullState(true); });
     bindProgressClick($("exportExtraExcelBtn"), "جاري تجهيز ملف Excel...", exportExtraExcel);
-    bindProgressClick($("syncExtraNowBtn"), "جاري تحديث البيانات...", async () => { await pullState(true); await syncMutationQueue(); });
+    bindProgressClick($("syncExtraNowBtn"), "جاري تحديث البيانات...", async () => { recordsSyncReady = false; const loaded = await pullState(true); if (loaded) await syncMutationQueue(); });
     $("approveAllExtraBtn").addEventListener("click", (event) => bulkReview("extra", "approved", event.currentTarget));
     $("rejectAllExtraBtn").addEventListener("click", (event) => bulkReview("extra", "rejected", event.currentTarget));
     $("retryFailedExtraBtn").addEventListener("click", (event) => retryFailedReviews("extra", event.currentTarget));

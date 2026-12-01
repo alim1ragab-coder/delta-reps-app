@@ -49,6 +49,10 @@
   </header>
 
   <div id="actionProgress" class="action-progress hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div id="floatingSyncStatus" class="floating-sync-status hidden" role="status" aria-live="polite" aria-atomic="true">
+    <span class="floating-sync-spinner" aria-hidden="true"></span>
+    <span class="floating-sync-message"></span>
+  </div>
 
   <main>
     <section id="authSection" class="panel auth-panel hidden">
@@ -100,7 +104,7 @@
         <button id="guestLoginBtn" class="primary" type="button">تسجيل الدخول</button>
       </section>
 
-      <nav class="tabs" aria-label="أقسام التطبيق">
+      <nav id="appTabs" class="tabs hidden" aria-label="أقسام التطبيق">
         <button class="tab-btn active" data-tab="homeTab" type="button">القائمة الرئيسية</button>
         <button class="tab-btn" data-tab="analysisTab" type="button">تحليل العينات</button>
         <button class="tab-btn" data-tab="newTripTab" type="button">تسجيل بدل السفر</button>
@@ -298,6 +302,11 @@
         <div class="section-back-bar">
           <button class="secondary back-to-home-btn" type="button">← القائمة الرئيسية</button>
         </div>
+        <div id="recordsSyncStatus" class="records-sync-banner error hidden" role="status" aria-live="polite">
+          <span>تعذر فتح السجل الآن.</span>
+          <button id="retryRecordsSyncBtn" class="secondary" type="button">إعادة المحاولة</button>
+        </div>
+        <p id="recordsLastUpdate" class="records-last-update"></p>
         <div class="panel monthly-summary-panel admin-only hidden">
           <div class="panel-head">
             <h2>ملخص بدل السفر الشهري</h2>
@@ -439,7 +448,7 @@
         </div>
         <div class="panel">
           <h2>مزامنة البيانات</h2>
-          <p id="syncStatus" class="notice">Google Sheets هو مصدر البيانات الأساسي بين الأجهزة.</p>
+          <p id="syncStatus" class="notice sync-status">حالة المزامنة جاهزة.</p>
           <button id="syncNowAdminBtn" class="secondary" type="button" onclick="document.getElementById('syncNowBtn').click()">مزامنة الآن</button>
         </div>
       </section>
