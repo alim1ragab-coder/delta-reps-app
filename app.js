@@ -344,13 +344,21 @@
     try {
       const saved = JSON.parse(localStorage.getItem(CONFIG.queueKey) || "[]");
       mutationQueue = Array.isArray(saved) ? saved : [];
-      const obsoleteTripReviews = mutationQueue.filter((item) =>
-        item.action === "review_records" && item.payload?.type === "trip"
+      const obsoleteItems = mutationQueue.filter((item) =>
+        (item.action === "review_records" && item.payload?.type === "trip") ||
+        (item.action === "add_trip" && item.status === "failed")
       );
-      if (obsoleteTripReviews.length) {
-        const remaining = mutationQueue.filter((item) => !obsoleteTripReviews.includes(item));
+      if (obsoleteItems.length) {
+        const remaining = mutationQueue.filter((item) => !obsoleteItems.includes(item));
         if (persistMutationQueue(remaining)) {
-          showToast("تم إلغاء قرارات مراجعة الرحلات القديمة؛ الرحلات لم تعد تحتاج موافقة.", "info", 6000);
+          const rejectedTrips = obsoleteItems.some((item) => item.action === "add_trip");
+          showToast(
+            rejectedTrips
+              ? "تم حذف تسجيلات الرحلات التي رفضها الخادم من هذا الجهاز."
+              : "تم إلغاء قرارات مراجعة الرحلات القديمة؛ الرحلات لم تعد تحتاج موافقة.",
+            "info",
+            6000
+          );
         }
       }
     } catch (error) {
@@ -554,6 +562,15 @@
         } catch (error) {
           const isTransient = !navigator.onLine ||
             /تعذر تأكيد|انتهت مهلة|انقطع الإنترنت|تعذر الاتصال|لم يصل تأكيد|راجع سجل/.test(error.message || "");
+          if (item.action === "add_trip" && !isTransient) {
+            const remaining = mutationQueue.filter((queuedItem) => queuedItem.requestId !== item.requestId);
+            activeQueueRequestId = "";
+            if (!persistMutationQueue(remaining)) break;
+            renderAll();
+            await pullState(false);
+            showToast(`لم يتم تسجيل الرحلة: ${error.message}`, "error", 8000);
+            continue;
+          }
           const updated = mutationQueue.map((queuedItem) => queuedItem.requestId === item.requestId ? {
             ...queuedItem,
             status: isTransient ? "queued" : "failed",
@@ -640,8 +657,8 @@
         summaryMonth: $("summaryMonthInput")?.value || ""
       });
       if (!response?.ok) throw new Error(response?.error || "تعذر تحميل البيانات.");
-      applyServerState(response.data);
       recordsSyncReady = true;
+      applyServerState(response.data);
       recordsSyncBusy = false;
       updateRecordsSyncStatus(true);
       if (showMessage) setStatus("تم تحديث البيانات من Google Sheets.", "success");
@@ -699,11 +716,39 @@
       }
       try {
         await apiPost(action, payload);
-        await pullState(false);
-        if (successMessage) setStatus(successMessage, "success");
+        const refreshed = await pullState(false);
+        if (successMessage) {
+          setStatus(
+            refreshed
+              ? successMessage
+              : `${successMessage} لكن تعذر تحديث البيانات. اضغط "تحديث من Google Sheets".`,
+            refreshed ? "success" : "warning",
+            7000
+          );
+        }
         return true;
       } catch (error) {
-        setStatus(error.message, "error");
+        const refreshed = await pullState(false);
+        if (action === "delete_trip") {
+          const unconfirmed = !navigator.onLine ||
+            /تعذر تأكيد|انتهت مهلة|انقطع الإنترنت|تعذر الاتصال|لم يصل تأكيد|راجع سجل/.test(error.message || "");
+          const tripStillExists = state.trips.some((trip) => String(trip.id) === String(payload.id));
+          const deletionConfirmedByRefresh = unconfirmed && refreshed && !tripStillExists;
+          const resultMessage = deletionConfirmedByRefresh
+            ? "تم حذف الرحلة بنجاح."
+            : unconfirmed && refreshed && tripStillExists
+              ? "لم يتم حذف الرحلة؛ ما زالت موجودة في السجل."
+              : unconfirmed
+                ? `لم يصل تأكيد حذف الرحلة: ${error.message}`
+                : `لم يتم حذف الرحلة: ${error.message}`;
+          setStatus(
+            `${resultMessage} ${refreshed ? "تم تحديث السجل." : 'تعذر تحديث السجل؛ اضغط "تحديث من Google Sheets" عند استقرار الاتصال.'}`,
+            deletionConfirmedByRefresh ? "success" : "error",
+            8000
+          );
+        } else {
+          setStatus(error.message, "error");
+        }
         return false;
       }
     });
@@ -1825,6 +1870,20 @@
         const allowance = Number($("tripAllowance").value);
         if (!date || !place || !client || !Number.isFinite(allowance) || allowance < 0) return showToast("راجع بيانات الرحلة والبدل قبل التسجيل.", "warning");
         const repPhone = isAdmin() ? $("tripRepSelect").value : state.user.phone;
+        const normalizedRepPhone = normalizePhone(repPhone);
+        const hasQueuedTripForDate = currentUserQueue().some((item) =>
+          item.action === "add_trip" &&
+          (item.status === "queued" || item.status === "failed") &&
+          item.payload?.date === date &&
+          normalizePhone(item.payload.repPhone || item.userPhone) === normalizedRepPhone
+        );
+        const hasRecordedTripForDate = recordsSyncReady && state.trips.some((trip) =>
+          trip.date === date &&
+          normalizePhone(trip.ownerPhone || trip.repPhone) === normalizedRepPhone
+        );
+        if (hasQueuedTripForDate || hasRecordedTripForDate) {
+          return showToast("تم تسجيل رحلة لهذا المندوب في هذا التاريخ بالفعل.", "warning", 6000);
+        }
         const ok = await enqueueMutation("add_trip", { date, place, client, allowance, repPhone, timestamp: formatTimestamp(new Date()) });
         if (ok) { $("tripPlace").value = ""; $("tripClient").value = ""; currentPage = 1; renderTrips(); }
       });

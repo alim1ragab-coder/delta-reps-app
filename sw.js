@@ -1,5 +1,6 @@
-const CACHE_NAME = "tagaddod-cache-settlement-v50";
-const APP_SHELL = ["./", "./index.html", "./styles.css?v=settlement-v9", "./app.js?v=settlement-v10", "./analysis.js?v=share-only-v11", "./manifest.json", "./icon.png", "./icon.svg"];
+const CACHE_PREFIX = "tagaddod-cache-";
+const CACHE_NAME = "tagaddod-cache-settlement-v53";
+const APP_SHELL = ["./", "./index.html", "./styles.css?v=settlement-v9", "./app.js?v=settlement-v12", "./analysis.js?v=share-only-v11", "./manifest.json", "./icon.png", "./icon.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -12,7 +13,9 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys
+        .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+        .map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
