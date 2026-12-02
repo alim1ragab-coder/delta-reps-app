@@ -1276,6 +1276,7 @@ tr:last-child td {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-wrap: wrap;
   gap: 10px;
   width: max-content;
   max-width: calc(100vw - 24px);
@@ -1302,6 +1303,11 @@ tr:last-child td {
   background: #fef3f2;
   color: var(--bad);
   border-color: #fecdca;
+}
+
+.floating-sync-retry {
+  padding: 7px 10px;
+  white-space: nowrap;
 }
 
 .floating-sync-spinner {

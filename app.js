@@ -175,6 +175,7 @@
     floating.className = `floating-sync-status ${kind}`;
     const messageEl = floating.querySelector(".floating-sync-message");
     if (messageEl) messageEl.textContent = message;
+    $("retryFloatingSyncBtn")?.classList.toggle("hidden", kind !== "error");
     floating.classList.remove("hidden");
     if (duration) {
       floatingSyncTimer = setTimeout(() => floating.classList.add("hidden"), duration);
@@ -185,7 +186,7 @@
     const isLoading = Boolean(customMessage?.includes("جاري"));
     if (isLoading) showFloatingSyncStatus("loading", "جاري التحديث من Google Sheets...");
     else if (success) showFloatingSyncStatus("success", "تم التحديث بنجاح", 3500);
-    else showFloatingSyncStatus("error", "فشل التحديث — تعرض البيانات المخزنة قديمًا.", 7000);
+    else showFloatingSyncStatus("error", "فشل التحديث — تعرض البيانات المخزنة قديمًا.");
 
     const syncStatus = $("recordsSyncStatus");
     if (syncStatus) {
@@ -1834,6 +1835,15 @@
 
   function bindEvents() {
     bindProgressClick($("checkUpdateBtn"), "جاري الفحص...", () => checkForAppUpdate(true));
+    $("retryFloatingSyncBtn").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        await openRecordsAfterSync();
+      } finally {
+        button.disabled = false;
+      }
+    });
     $("loginPhoneInput").addEventListener("input", syncAuthFields);
     $("loginPhoneInput").addEventListener("change", syncAuthFields);
     $("loginForm").addEventListener("submit", (event) => { event.preventDefault(); login(); });
