@@ -806,6 +806,15 @@
     await pullState(false);
   }
 
+  function switchRecordsView(view) {
+    const views = {
+      home: "recordsHomeView",
+      trips: "tripRecordsView",
+      extra: "extraRecordsView"
+    };
+    Object.entries(views).forEach(([name, id]) => $(id)?.classList.toggle("hidden", name !== view));
+  }
+
   function switchTab(tabId) {
     if (["newTripTab", "extraDayTab", "recordsTab", "settlementTab", "adminTab"].includes(tabId) && !state.user) {
       openLogin();
@@ -820,6 +829,7 @@
     document.querySelectorAll(".tab-panel").forEach((panel) => panel.classList.toggle("active", panel.id === tabId));
     if (tabId !== "recordsTab") $("floatingSyncStatus")?.classList.add("hidden");
     if (tabId === "recordsTab") {
+      switchRecordsView("home");
       currentPage = 1;
       extraCurrentPage = 1;
       renderTrips();
@@ -1869,6 +1879,8 @@
     document.querySelectorAll(".tab-btn").forEach((button) => button.addEventListener("click", () => switchTab(button.dataset.tab)));
     document.querySelectorAll("[data-open-tab]").forEach((tile) => tile.addEventListener("click", () => switchTab(tile.dataset.openTab)));
     document.querySelectorAll(".back-to-home-btn").forEach((button) => button.addEventListener("click", () => switchTab("homeTab")));
+    document.querySelectorAll("[data-records-view]").forEach((button) => button.addEventListener("click", () => switchRecordsView(button.dataset.recordsView)));
+    document.querySelectorAll("[data-records-back]").forEach((button) => button.addEventListener("click", () => switchRecordsView("home")));
     $("tripForm").addEventListener("submit", (event) => {
       event.preventDefault();
       const form = event.currentTarget;

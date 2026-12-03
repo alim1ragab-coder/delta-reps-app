@@ -168,7 +168,7 @@
                 <span class="home-tile-pill">سجلات</span>
               </div>
               <strong class="home-tile-title">السجلات</strong>
-              <span class="home-tile-desc">استعراض سجل الرحلات والأيام الإضافية والملخص وتصدير Excel</span>
+              <span class="home-tile-desc">اختيار سجل بدل السفر أو الأيام الإضافية لعرض كل سجل بشكل مستقل</span>
               <span class="home-tile-cta">▶ دخول القسم</span>
             </button>
 
@@ -308,78 +308,116 @@
           <button id="retryRecordsSyncBtn" class="secondary" type="button">إعادة المحاولة</button>
         </div>
         <p id="recordsLastUpdate" class="records-last-update"></p>
-        <div class="panel monthly-summary-panel admin-only hidden">
-          <div class="panel-head">
-            <h2>ملخص بدل السفر الشهري</h2>
-            <label>الشهر
-              <input id="summaryMonthInput" type="month">
-            </label>
-          </div>
-          <p id="monthlySummaryCaption" class="summary-text"></p>
-          <div class="table-wrap monthly-summary-wrap">
-            <table class="monthly-summary-table">
-              <thead><tr><th>المندوب</th><th>عدد أيام الرحلات</th><th>إجمالي بدل السفر</th></tr></thead>
-              <tbody id="monthlySummaryBody"></tbody>
-              <tfoot id="monthlySummaryFoot"></tfoot>
-            </table>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-head">
-            <h2>سجل بدل السفر</h2>
-            <button id="syncNowBtn" class="secondary" type="button">تحديث من Google Sheets</button>
-          </div>
-          <div class="filters admin-only hidden">
-            <label>من تاريخ<input id="fromDate" type="date"></label>
-            <label>إلى تاريخ<input id="toDate" type="date"></label>
-            <label class="search-label">بحث<input id="tripSearchInput" type="search" placeholder="اسم المندوب أو العميل أو المكان"></label>
-            <button id="exportExcelBtn" class="secondary" type="button">تصدير Excel</button>
-          </div>
-          <p id="recordsSummary" class="summary-text">سجل الرحلات</p>
-          <div class="table-wrap trip-horizontal-wrap">
-            <table>
-              <thead><tr><th>الطابع الزمني</th><th>التاريخ</th><th>المندوب</th><th>المكان</th><th>العميل</th><th>بدل السفر</th><th>إجراء</th></tr></thead>
-              <tbody id="recordsBody"></tbody>
-            </table>
-          </div>
-          <div id="tripsPaginationBar" class="pagination">
-            <button id="prevTripsPageBtn" class="secondary" type="button">السابق</button>
-            <span id="tripsPageInfo">صفحة 1 من 1</span>
-            <button id="nextTripsPageBtn" class="secondary" type="button">التالي</button>
+        <div id="recordsHomeView" class="records-view">
+          <div class="panel home-launcher-panel">
+            <div class="home-launcher-head">
+              <h2>السجلات</h2>
+              <p class="muted">اختر نوع السجل الذي تريد استعراضه</p>
+            </div>
+            <div class="home-grid">
+              <button class="home-tile" type="button" data-records-view="trips">
+                <div class="home-tile-top">
+                  <span class="home-tile-icon" aria-hidden="true">🛣️</span>
+                  <span class="home-tile-pill">الرحلات</span>
+                </div>
+                <strong class="home-tile-title">سجل بدل السفر</strong>
+                <span class="home-tile-desc">استعراض الرحلات وبدل السفر والملخص الشهري</span>
+                <span class="home-tile-cta">▶ فتح السجل</span>
+              </button>
+              <button class="home-tile" type="button" data-records-view="extra">
+                <div class="home-tile-top">
+                  <span class="home-tile-icon" aria-hidden="true">➕</span>
+                  <span class="home-tile-pill">الأيام الإضافية</span>
+                </div>
+                <strong class="home-tile-title">سجل الأيام الإضافية</strong>
+                <span class="home-tile-desc">استعراض أيام العمل الإضافية وحالات المراجعة</span>
+                <span class="home-tile-cta">▶ فتح السجل</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        <div class="panel">
-          <div class="panel-head">
-            <h2>سجل بدل يوم عمل إضافي</h2>
-            <button id="syncExtraNowBtn" class="secondary" type="button">تحديث من Google Sheets</button>
+        <section id="tripRecordsView" class="records-view hidden">
+          <div class="section-back-bar">
+            <button class="secondary" type="button" data-records-back>← كل السجلات</button>
           </div>
-          <div class="filters admin-only hidden">
-            <label>من تاريخ<input id="extraFromDate" type="date"></label>
-            <label>إلى تاريخ<input id="extraToDate" type="date"></label>
-            <label class="search-label">بحث<input id="extraSearchInput" type="search" placeholder="اسم المندوب أو سبب التكليف"></label>
-            <button id="exportExtraExcelBtn" class="secondary" type="button">تصدير Excel أيام إضافية</button>
+          <div class="panel monthly-summary-panel admin-only hidden">
+            <div class="panel-head">
+              <h2>ملخص بدل السفر الشهري</h2>
+              <label>الشهر
+                <input id="summaryMonthInput" type="month">
+              </label>
+            </div>
+            <p id="monthlySummaryCaption" class="summary-text"></p>
+            <div class="table-wrap monthly-summary-wrap">
+              <table class="monthly-summary-table">
+                <thead><tr><th>المندوب</th><th>عدد أيام الرحلات</th><th>إجمالي بدل السفر</th></tr></thead>
+                <tbody id="monthlySummaryBody"></tbody>
+                <tfoot id="monthlySummaryFoot"></tfoot>
+              </table>
+            </div>
           </div>
-          <p id="extraRecordsSummary" class="summary-text">سجل أيام العمل الإضافية</p>
-          <div id="extraBulkReviewControls" class="bulk-review-actions admin-only hidden">
-            <strong id="extraPendingReviewCount"></strong>
-            <button id="approveAllExtraBtn" class="btn btn-success" type="button">قبول كل الأيام المعلّقة</button>
-            <button id="rejectAllExtraBtn" class="btn btn-danger" type="button">رفض كل الأيام المعلّقة</button>
-            <button id="retryFailedExtraBtn" class="btn btn-secondary hidden" type="button">إعادة إرسال القرارات المتعذرة</button>
+          <div class="panel">
+            <div class="panel-head">
+              <h2>سجل بدل السفر</h2>
+              <button id="syncNowBtn" class="secondary" type="button">تحديث من Google Sheets</button>
+            </div>
+            <div class="filters admin-only hidden">
+              <label>من تاريخ<input id="fromDate" type="date"></label>
+              <label>إلى تاريخ<input id="toDate" type="date"></label>
+              <label class="search-label">بحث<input id="tripSearchInput" type="search" placeholder="اسم المندوب أو العميل أو المكان"></label>
+              <button id="exportExcelBtn" class="secondary" type="button">تصدير Excel</button>
+            </div>
+            <p id="recordsSummary" class="summary-text">سجل الرحلات</p>
+            <div class="table-wrap trip-horizontal-wrap">
+              <table>
+                <thead><tr><th>الطابع الزمني</th><th>التاريخ</th><th>المندوب</th><th>المكان</th><th>العميل</th><th>بدل السفر</th><th>إجراء</th></tr></thead>
+                <tbody id="recordsBody"></tbody>
+              </table>
+            </div>
+            <div id="tripsPaginationBar" class="pagination">
+              <button id="prevTripsPageBtn" class="secondary" type="button">السابق</button>
+              <span id="tripsPageInfo">صفحة 1 من 1</span>
+              <button id="nextTripsPageBtn" class="secondary" type="button">التالي</button>
+            </div>
           </div>
-          <div class="table-wrap rep-landscape-wrap">
-            <table>
-              <thead><tr><th>الطابع الزمني</th><th>التاريخ</th><th>المندوب</th><th>السبب / الملاحظات</th><th>صورة الإثبات</th><th>الحالة</th><th>إجراء</th></tr></thead>
-              <tbody id="extraRecordsBody"></tbody>
-            </table>
+        </section>
+
+        <section id="extraRecordsView" class="records-view hidden">
+          <div class="section-back-bar">
+            <button class="secondary" type="button" data-records-back>← كل السجلات</button>
           </div>
-          <div id="extraPaginationBar" class="pagination">
-            <button id="prevExtraPageBtn" class="secondary" type="button">السابق</button>
-            <span id="extraPageInfo">صفحة 1 من 1</span>
-            <button id="nextExtraPageBtn" class="secondary" type="button">التالي</button>
+          <div class="panel">
+            <div class="panel-head">
+              <h2>سجل الأيام الإضافية</h2>
+              <button id="syncExtraNowBtn" class="secondary" type="button">تحديث من Google Sheets</button>
+            </div>
+            <div class="filters admin-only hidden">
+              <label>من تاريخ<input id="extraFromDate" type="date"></label>
+              <label>إلى تاريخ<input id="extraToDate" type="date"></label>
+              <label class="search-label">بحث<input id="extraSearchInput" type="search" placeholder="اسم المندوب أو سبب التكليف"></label>
+              <button id="exportExtraExcelBtn" class="secondary" type="button">تصدير Excel أيام إضافية</button>
+            </div>
+            <p id="extraRecordsSummary" class="summary-text">سجل أيام العمل الإضافية</p>
+            <div id="extraBulkReviewControls" class="bulk-review-actions admin-only hidden">
+              <strong id="extraPendingReviewCount"></strong>
+              <button id="approveAllExtraBtn" class="btn btn-success" type="button">قبول كل الأيام المعلّقة</button>
+              <button id="rejectAllExtraBtn" class="btn btn-danger" type="button">رفض كل الأيام المعلّقة</button>
+              <button id="retryFailedExtraBtn" class="btn btn-secondary hidden" type="button">إعادة إرسال القرارات المتعذرة</button>
+            </div>
+            <div class="table-wrap rep-landscape-wrap">
+              <table>
+                <thead><tr><th>الطابع الزمني</th><th>التاريخ</th><th>المندوب</th><th>السبب / الملاحظات</th><th>صورة الإثبات</th><th>الحالة</th><th>إجراء</th></tr></thead>
+                <tbody id="extraRecordsBody"></tbody>
+              </table>
+            </div>
+            <div id="extraPaginationBar" class="pagination">
+              <button id="prevExtraPageBtn" class="secondary" type="button">السابق</button>
+              <span id="extraPageInfo">صفحة 1 من 1</span>
+              <button id="nextExtraPageBtn" class="secondary" type="button">التالي</button>
+            </div>
           </div>
-        </div>
+        </section>
       </section>
 
       <section id="settlementTab" class="tab-panel">
@@ -458,7 +496,7 @@
 
   <footer>Designed &amp; Structured by ALI RAGAB - TAGADDOD</footer>
   <script defer src="analysis.js?v=share-only-v11"></script>
-  <script defer src="app.js?v=settlement-v12"></script>
+  <script defer src="app.js?v=settlement-v13"></script>
   <script>
     (function () {
       const splash = document.getElementById("appSplash");
