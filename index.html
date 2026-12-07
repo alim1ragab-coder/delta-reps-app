@@ -1,0 +1,822 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#6b102e">
+  <meta name="description" content="إدارة حركة TAGADDOD والرحلات وبدل السفر وأيام العمل الإضافية وتحليل عينات الزيت ومواقع العملاء">
+  <title>مشغلي الحركة | TAGADDOD</title>
+  <link rel="icon" href="icon.png" type="image/png">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="styles.css?v=tagaddod-v10">
+</head>
+<body>
+  <div id="appSplash" class="app-splash" role="dialog" aria-label="شاشة بدء التطبيق">
+    <div class="app-splash-card">
+      <img src="icon.png" alt="مشغلي الحركة TAGADDOD">
+      <button id="skipSplashBtn" type="button">تخطي</button>
+    </div>
+  </div>
+  <section id="updateDownloadModal" class="update-download-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="updateDownloadTitle" aria-describedby="updateDownloadInstructions">
+    <div class="update-download-card">
+      <div class="update-download-icon" aria-hidden="true">↓</div>
+      <h2 id="updateDownloadTitle">يجري الآن تنزيل التحديث</h2>
+      <p id="updateDownloadVersion" class="update-download-version"></p>
+      <div class="update-download-progress" role="progressbar" aria-label="يجري طلب تنزيل التحديث">
+        <span></span>
+      </div>
+      <p id="updateDownloadInstructions" class="update-download-instructions">
+        راجع شريط الإشعارات لمتابعة التنزيل. بعد اكتماله، افتح إشعار ملف APK واضغط «تثبيت» أو «تحديث».
+      </p>
+      <p class="update-download-hint">إذا لم يظهر إشعار التنزيل، اضغط «إعادة المحاولة».</p>
+      <div class="actions-row update-download-actions">
+        <button id="retryUpdateDownloadBtn" class="primary" type="button">إعادة المحاولة</button>
+        <button id="closeUpdateDownloadBtn" class="secondary" type="button">إخفاء الشاشة</button>
+      </div>
+    </div>
+  </section>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark"><img src="icon.png" alt="TAGADDOD"></div>
+      <div><h1>مشغلي الحركة</h1><small>TAGADDOD · BY.ALI RAGAB</small></div>
+    </div>
+    <div class="header-actions">
+      <span id="connectionStatusBadge" class="status-badge status-offline" aria-label="جارٍ التحقق من الاتصال">
+        <svg class="wifi-symbol" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 8.82a15.91 15.91 0 0 1 20 0M5 12.55a11 11 0 0 1 14 0M8.94 16.11a6 6 0 0 1 6.12 0M12 20h.01"></path>
+        </svg>
+        <svg class="wifi-offline-mark" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 6 18 18M18 6 6 18"></path>
+        </svg>
+        <span class="connection-status-label">جارٍ التحقق...</span>
+      </span>
+      <img id="headerAvatar" class="header-avatar hidden" alt="الصورة الشخصية">
+      <span id="userBadge" class="user-badge hidden">
+        <span class="user-badge-icon" aria-hidden="true"></span>
+        <span class="user-badge-name"></span>
+        <span class="user-badge-details"></span>
+      </span>
+      <button id="checkUpdateBtn" class="secondary" type="button" aria-label="فحص إصدار التطبيق" title="فحص إصدار التطبيق">
+        <span class="header-button-icon" aria-hidden="true">↻</span>
+        <span class="header-button-label">الإصدار</span>
+      </button>
+      <button id="openLoginFromSamplesBtn" class="secondary" type="button">تسجيل الدخول</button>
+      <button id="openChangePassBtn" class="secondary hidden" type="button">حسابي</button>
+      <button id="logoutBtn" class="danger hidden" type="button">خروج</button>
+    </div>
+  </header>
+
+  <div id="actionProgress" class="action-progress hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div id="floatingSyncStatus" class="floating-sync-status hidden" role="status" aria-live="polite" aria-atomic="true">
+    <span class="floating-sync-spinner" aria-hidden="true"></span>
+    <span class="floating-sync-message"></span>
+    <button id="retryFloatingSyncBtn" class="secondary floating-sync-retry hidden" type="button">إعادة المحاولة</button>
+  </div>
+
+  <datalist id="savedPlacesList"></datalist>
+  <datalist id="savedClientsList"></datalist>
+
+  <main>
+    <section id="authSection" class="panel auth-panel hidden">
+      <div class="panel-head"><h2 id="authTitle">تسجيل الدخول</h2><button id="backToSamplesBtn" class="secondary" type="button">القائمة الرئيسية</button></div>
+      <p id="authHint" class="muted">أدخل رقم التليفون والرقم السري المسجل.</p>
+      <p id="loginProgressMessage" class="login-progress-message hidden" role="status" aria-live="polite">جاري تسجيل الدخول... من فضلك انتظر ولا تغلق الصفحة.</p>
+      <form id="loginForm" class="form-grid one-column">
+        <label>رقم التليفون
+          <input id="loginPhoneInput" type="tel" inputmode="numeric" autocomplete="username" placeholder="01xxxxxxxxx" required>
+        </label>
+        <div id="existingPasswordBox">
+          <label>الرقم السري
+            <input id="loginPasswordInput" type="password" autocomplete="current-password" placeholder="كلمة السر">
+          </label>
+        </div>
+        <div id="firstTimeSetupBox" class="hidden">
+          <label>رقم سري جديد
+            <input id="setupPasswordInput" type="password" minlength="4" inputmode="numeric" pattern="[0-9]*" title="أرقام فقط، 4 أرقام على الأقل" autocomplete="new-password">
+          </label>
+          <label>تأكيد الرقم السري
+            <input id="confirmPasswordInput" type="password" minlength="4" inputmode="numeric" pattern="[0-9]*" title="أرقام فقط، 4 أرقام على الأقل" autocomplete="new-password">
+          </label>
+        </div>
+        <div class="actions-row">
+          <button id="phoneAuthBtn" class="primary" type="submit">تسجيل الدخول</button>
+          <button id="cancelLoginBtn" class="secondary" type="button">إلغاء</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="profileModalSection" class="panel hidden">
+      <div class="panel-head"><h2>تعديل بيانات الحساب</h2><button id="closeProfileModalBtn" class="secondary" type="button">إغلاق</button></div>
+      <p class="muted">اترك الحقول التي لا تريد تغييرها فارغة. تغيير كلمة السر يتطلب كلمة السر الحالية.</p>
+      <form id="profileForm" class="form-grid">
+        <label>رقم تليفون جديد<input id="updatePhoneInput" type="tel" inputmode="numeric" placeholder="اتركه فارغًا دون تغيير"></label>
+        <label>كلمة السر الحالية<input id="currentPassInput" type="password" autocomplete="current-password"></label>
+        <label>كلمة السر الجديدة<input id="updatedPassInput" type="password" minlength="4" autocomplete="new-password"></label>
+        <label>الصورة الشخصية<input id="updateAvatarInput" type="file" accept="image/*"></label>
+        <button id="saveProfileChangesBtn" type="button" class="primary">حفظ التعديلات</button>
+      </form>
+    </section>
+
+    <section id="appSection">
+      <section id="guestLoginPrompt" class="panel guest-login-prompt hidden">
+        <div>
+          <h2>أهلًا بك في مشغلي الحركة</h2>
+          <p class="muted">سجّل دخولك للوصول إلى الرحلات وسجل الأيام الإضافية ومواقع العملاء.</p>
+        </div>
+        <button id="guestLoginBtn" class="primary" type="button">تسجيل الدخول</button>
+      </section>
+
+      <nav id="appTabs" class="tabs hidden" aria-label="أقسام التطبيق">
+        <button class="tab-btn active" data-tab="homeTab" type="button"><span class="tab-btn-icon" aria-hidden="true">🏠</span><span class="tab-btn-label">القائمة الرئيسية</span></button>
+        <button class="tab-btn" data-tab="closeDayTab" type="button"><span class="tab-btn-icon" aria-hidden="true">✅</span><span class="tab-btn-label">تقفيل اليوم</span></button>
+        <button class="tab-btn" data-tab="settlementTab" type="button"><span class="tab-btn-icon" aria-hidden="true">💼</span><span class="tab-btn-label">تسوية العهدة</span></button>
+        <button class="tab-btn" data-tab="analysisTab" type="button"><span class="tab-btn-icon" aria-hidden="true">🧪</span><span class="tab-btn-label">تحليل العينات</span></button>
+        <button class="tab-btn" data-tab="newTripTab" type="button"><span class="tab-btn-icon" aria-hidden="true">🛣️</span><span class="tab-btn-label">تسجيل بدل السفر</span></button>
+        <button class="tab-btn" data-tab="extraDayTab" type="button"><span class="tab-btn-icon" aria-hidden="true">➕</span><span class="tab-btn-label">تسجيل يوم عمل إضافي</span></button>
+        <button class="tab-btn" data-tab="locationsTab" type="button"><span class="tab-btn-icon" aria-hidden="true">📍</span><span class="tab-btn-label">مواقع العملاء</span></button>
+        <button class="tab-btn" data-tab="recordsTab" type="button">
+          <span class="tab-btn-icon" aria-hidden="true">📋</span>
+          <span class="tab-btn-label">السجلات</span>
+          <span id="recordsTabBadge" class="nav-badge hidden" aria-label="طلبات بانتظار المراجعة">0</span>
+        </button>
+        <button class="tab-btn admin-only hidden" data-tab="adminTab" type="button"><span class="tab-btn-icon" aria-hidden="true">⚙️</span><span class="tab-btn-label">إدارة النظام</span></button>
+      </nav>
+
+      <section id="homeTab" class="tab-panel active">
+        <div class="panel home-launcher-panel">
+          <div class="home-launcher-head">
+            <img class="home-launcher-logo" src="logo.png" alt="TAGADDOD Fleet Operations">
+            <span class="home-launcher-kicker">خدماتك اليومية في مكان واحد</span>
+            <h2>القائمة الرئيسية</h2>
+            <p class="muted">اختر القسم المطلوب للدخول إليه مباشرة</p>
+          </div>
+          <div class="home-grid">
+            <button class="home-tile" type="button" data-open-tab="closeDayTab">
+              <div class="home-tile-top">
+                <span class="home-tile-icon" aria-hidden="true">✅</span>
+                <span class="home-tile-pill">تقفيل يومي</span>
+              </div>
+              <strong class="home-tile-title">تقفيل اليوم</strong>
+              <span class="home-tile-desc">تسجيل العميل والكميات وعربية النقل وصورة الفاتورة</span>
+              <span class="home-tile-cta">▶ تسجيل التقفيل</span>
+            </button>
+
+            <button class="home-tile" type="button" data-open-tab="analysisTab">
+              <div class="home-tile-top">
+                <span class="home-tile-icon" aria-hidden="true">🧪</span>
+                <span class="home-tile-pill">متاح للجميع</span>
+              </div>
+              <strong class="home-tile-title">تحليل العينات</strong>
+              <span class="home-tile-desc">حساب نسب المياه والرواسب والأحماض والخصم ومشاركة صورة التحليل</span>
+              <span class="home-tile-cta">▶ فتح تحليل العينات</span>
+            </button>
+
+            <button class="home-tile" type="button" data-open-tab="newTripTab">
+              <div class="home-tile-top">
+                <span class="home-tile-icon" aria-hidden="true">🛣️</span>
+                <span class="home-tile-pill">رحلات</span>
+              </div>
+              <strong class="home-tile-title">تسجيل بدل السفر</strong>
+              <span class="home-tile-desc">إضافة رحلة جديدة وتسجيل المكان والعميل وبدل السفر</span>
+              <span class="home-tile-cta">▶ دخول القسم</span>
+            </button>
+
+            <button class="home-tile" type="button" data-open-tab="extraDayTab">
+              <div class="home-tile-top">
+                <span class="home-tile-icon" aria-hidden="true">➕</span>
+                <span class="home-tile-pill">إضافي</span>
+              </div>
+              <strong class="home-tile-title">تسجيل يوم عمل إضافي</strong>
+              <span class="home-tile-desc">تسجيل يوم إضافي مع السبب وإرفاق صورة الإثبات</span>
+              <span class="home-tile-cta">▶ دخول القسم</span>
+            </button>
+
+            <button class="home-tile" type="button" data-open-tab="locationsTab">
+              <div class="home-tile-top">
+                <span class="home-tile-icon" aria-hidden="true">📍</span>
+                <span class="home-tile-pill">خرائط</span>
+              </div>
+              <strong class="home-tile-title">مواقع العملاء</strong>
+              <span class="home-tile-desc">حفظ واستعراض مواقع GPS العملاء لتسهيل وصول أي مندوب</span>
+              <span class="home-tile-cta">▶ دخول القسم</span>
+            </button>
+
+            <button class="home-tile" type="button" data-open-tab="settlementTab">
+              <div class="home-tile-top">
+                <span class="home-tile-icon" aria-hidden="true">💼</span>
+                <span class="home-tile-pill">عهدة</span>
+              </div>
+              <strong class="home-tile-title">تسوية العهدة</strong>
+              <span class="home-tile-desc">حساب العهدة والمصروفات والإكراميات والمتبقي ومشاركة الصورة</span>
+              <span class="home-tile-cta">▶ دخول القسم</span>
+            </button>
+
+            <button class="home-tile" type="button" data-open-tab="settlementTab">
+              <div class="home-tile-top">
+                <span class="home-tile-icon" aria-hidden="true">💵</span>
+                <span class="home-tile-pill">بسكول</span>
+              </div>
+              <strong class="home-tile-title">عهدة البسكول والكارتات</strong>
+              <span class="home-tile-desc">بسكول وكارتات في خانة واحدة مع العهده السابقه والرصيد المتبقي والصور</span>
+              <span class="home-tile-cta">▶ فتح العهدة</span>
+            </button>
+
+            <button class="home-tile" type="button" data-open-tab="recordsTab">
+              <span id="recordsHomeBadge" class="tile-alert-badge hidden" aria-label="أيام إضافية بانتظار المراجعة">0</span>
+              <div class="home-tile-top">
+                <span class="home-tile-icon" aria-hidden="true">📋</span>
+                <span class="home-tile-pill">سجلات</span>
+              </div>
+              <strong class="home-tile-title">السجلات</strong>
+              <span class="home-tile-desc">اختيار سجل بدل السفر أو الأيام الإضافية لعرض كل سجل بشكل مستقل</span>
+              <span class="home-tile-cta">▶ دخول القسم</span>
+            </button>
+
+            <button class="home-tile admin-only hidden" type="button" data-open-tab="adminTab">
+              <div class="home-tile-top">
+                <span class="home-tile-icon" aria-hidden="true">⚙️</span>
+                <span class="home-tile-pill">مشرف</span>
+              </div>
+              <strong class="home-tile-title">إدارة النظام</strong>
+              <span class="home-tile-desc">إحصائيات المشرف وإدارة الحسابات وقيمة بدل السفر والمزامنة</span>
+              <span class="home-tile-cta">▶ دخول الإدارة</span>
+            </button>
+          </div>
+          <div id="smartAlerts" class="smart-alerts" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section id="closeDayTab" class="tab-panel">
+        <div class="section-back-bar">
+          <button class="secondary back-to-home-btn" type="button">← القائمة الرئيسية</button>
+        </div>
+        <div class="panel close-day-panel">
+          <h2>تقفيل اليوم</h2>
+          <p class="muted">تُحفظ بيانات التقفيل دون صور في Google Sheets، وتظل صور الفاتورة على جهازك للمشاركة فقط.</p>
+          <form id="closeDayForm" class="form-grid close-day-form">
+            <label>التاريخ<input id="closeDayDate" type="date" required></label>
+            <label id="closeDayRepLabel" class="admin-only hidden">اسم المندوب<select id="closeDayRepSelect"></select></label>
+            <label>اسم العميل<input id="closeDayClient" type="text" list="savedClientsList" required placeholder="اسم العميل"></label>
+            <label>الكميه المستلمه (باند)<input id="closeDayReceivedQty" type="number" min="0" step="1" required inputmode="numeric"></label>
+            <label>الكميه النازله في الأوردر (باند)<input id="closeDayOrderQty" type="number" min="0" step="1" required inputmode="numeric"></label>
+            <label>عربيه المنسوب (رقم / اسم العربيه)<input id="closeDayVehicle" type="text" required placeholder="رقم أو اسم العربيه"></label>
+            <label class="close-day-images">صور الفاتورة (يمكن اختيار أكثر من صورة)<input id="closeDayImages" type="file" accept="image/*" multiple></label>
+            <div class="actions-row close-day-actions">
+              <button id="saveCloseDayBtn" class="primary" type="submit">حفظ التقفيل</button>
+              <button id="shareCloseDayBtn" class="secondary" type="button">مشاركة التفاصيل</button>
+            </div>
+          </form>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>سجلات تقفيل اليوم السابقة</h2>
+            <button id="clearCloseDaysBtn" class="danger" type="button">مسح سجلات هذا الجهاز</button>
+          </div>
+          <div id="closeDayRecords" class="close-day-records"></div>
+        </div>
+        <div class="panel admin-only hidden">
+          <div class="panel-head">
+            <h2>تقفيلات اليوم حسب التاريخ</h2>
+            <label>اختر اليوم<input id="closeDayReportDate" type="date"></label>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>التاريخ</th><th>المندوب</th><th>العميل</th><th>الكمية المستلمة</th><th>كمية الأوردر</th><th>العربية</th></tr></thead>
+              <tbody id="closeDayReportBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="analysisTab" class="tab-panel">
+        <div class="section-back-bar">
+          <button class="secondary back-to-home-btn" type="button">← القائمة الرئيسية</button>
+        </div>
+        <div class="panel lab-showcase-panel">
+          <h2 class="lab-showcase-title">تحليل عينة</h2>
+          <div class="lab-showcase-divider"></div>
+
+          <form id="labAnalysisForm" class="lab-meta-grid">
+            <label>اسم العميل
+              <input id="labClientName" type="text" placeholder="اسم العميل" autocomplete="off">
+            </label>
+            <label>الأحماض (%)
+              <input id="labAcids" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+            </label>
+          </form>
+
+          <div class="lab-group-box">
+            <div class="lab-weights-grid">
+              <label class="lab-box-card">
+                <span>وزن البيكر فارغ</span>
+                <input id="labEmptyWeight" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+              </label>
+              <label class="lab-box-card">
+                <span>وزن البيكر مليان</span>
+                <input id="labBeforeBoil" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+              </label>
+              <label class="lab-box-card">
+                <span>وزن البيكر بعد الغليان</span>
+                <input id="labAfterBoil" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+              </label>
+              <label class="lab-box-card">
+                <span>وزن الرواسب في البيكر</span>
+                <input id="labSedimentWeight" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+              </label>
+            </div>
+          </div>
+
+          <div id="labValidationError" class="notice error lab-validation-error hidden" role="alert"></div>
+
+          <div class="lab-calculate-wrap">
+            <button id="calculateLabBtn" type="button" class="lab-button lab-button-calculate">احسب التحليل</button>
+          </div>
+
+          <div class="lab-group-box">
+            <div class="analysis-results">
+              <div class="lab-metric-box">
+                <span>نسبة المياه</span>
+                <b id="resWaterPct">0.00%</b>
+              </div>
+              <div class="lab-metric-box">
+                <span>نسبة الرواسب</span>
+                <b id="resSedimentPct">0.00%</b>
+              </div>
+              <div class="lab-metric-box">
+                <span>نسبة الأحماض</span>
+                <b id="resAcidPct">0.00%</b>
+              </div>
+            </div>
+          </div>
+
+          <div class="analysis-deduction-wrap">
+            <div class="analysis-deduction-box">
+              <span>الخصم بالطن (كجم/طن)</span>
+              <b id="resDeductionPerTon">0</b>
+            </div>
+          </div>
+
+          <div id="labClientLocationSaveBox" class="notice success lab-client-location-save hidden" role="status">
+            <span>📍 هذا العميل غير مسجل في دليل المواقع. يمكنك تسجيل موقعه الحالي.</span>
+            <button id="labSaveClientLocationBtn" class="lab-button lab-button-share" type="button">تسجيل موقع العميل</button>
+          </div>
+
+          <div class="lab-card-footer">Programmed by .Ali Ragab - TAGADDOD</div>
+
+          <div class="actions-row lab-actions-center">
+            <button id="shareLabImageBtn" type="button" class="lab-button lab-button-share">مشاركة صورة التحليل</button>
+            <button id="clearLabFormBtn" type="button" class="lab-button lab-button-clear">تفريغ الحقول</button>
+          </div>
+          <p class="muted lab-note-center">السماح للأحماض 3%، والسماح للمياه والرواسب معًا 2%. كل زيادة 1% تُحسب 10 كجم لكل طن.</p>
+        </div>
+      </section>
+
+      <section id="newTripTab" class="tab-panel">
+        <div class="section-back-bar">
+          <button class="secondary back-to-home-btn" type="button">← القائمة الرئيسية</button>
+        </div>
+        <div class="panel">
+          <h2>تسجيل بدل السفر</h2>
+          <form id="tripForm" class="form-grid">
+            <label>تاريخ الرحلة<input id="tripDate" type="date" required></label>
+            <label>المندوب<select id="tripRepSelect" required></select></label>
+            <label>المكان / المحافظة<input id="tripPlace" type="text" list="savedPlacesList" required placeholder="اختر أو اكتب المكان أو المحافظة"></label>
+            <label>اسم العميل<input id="tripClient" type="text" list="savedClientsList" required placeholder="اختر أو اكتب اسم العميل"></label>
+            <label>بدل السفر (جنيه - ثابت)<input id="tripAllowance" type="number" min="0" step="0.01" readonly required title="يتم تحديد قيمة البدل من حساب المشرف فقط"></label>
+            <button type="submit" class="primary">حفظ بدل السفر</button>
+          </form>
+          <div id="tripClientLocationHint" class="notice success hidden">
+            <span>📍 يوجد موقع محفوظ لهذا العميل: </span>
+            <a id="tripClientLocationLink" class="proof-link" href="#" target="_blank" rel="noopener noreferrer">فتح الموقع على الخريطة</a>
+          </div>
+          <p class="muted">تظهر اقتراحات المناطق والعملاء المسجلين بواسطة زملائك تلقائيًا. لو الإنترنت فاصل، تتحفظ الرحلة مؤقتًا على الجهاز وتُرسل تلقائيًا عند عودة الاتصال.</p>
+        </div>
+      </section>
+
+      <section id="extraDayTab" class="tab-panel">
+        <div class="section-back-bar">
+          <button class="secondary back-to-home-btn" type="button">← القائمة الرئيسية</button>
+        </div>
+        <div class="panel">
+          <h2>تسجيل يوم عمل إضافي</h2>
+          <form id="extraDayForm" class="form-grid">
+            <label>تاريخ اليوم الإضافي<input id="extraDayDate" type="date" required></label>
+            <label>المندوب<select id="extraDayRepSelect" required></select></label>
+            <label>سبب التكليف / ملاحظات<input id="extraDayReason" type="text" required placeholder="مثال: اسم العميل او المكان الي انت رايحه"></label>
+            <label>صورة إثبات التكليف أو الفاتورة<input id="extraDayProofInput" type="file" accept="image/*"></label>
+            <button type="submit" class="primary">حفظ اليوم الإضافي</button>
+          </form>
+          <p class="muted">إرفاق صورة إثبات. لو الإنترنت فاصل، يتحفظ الطلب مؤقتًا على الجهاز ويرتفع عند عودة الاتصال.</p>
+        </div>
+      </section>
+
+      <section id="locationsTab" class="tab-panel">
+        <div class="section-back-bar">
+          <button class="secondary back-to-home-btn" type="button">← القائمة الرئيسية</button>
+        </div>
+        <div class="panel">
+          <h2>حفظ موقع عميل جديد</h2>
+          <p class="muted">احفظ موقع العميل عبر GPS أثناء تواجدك عنده أو بلصق رابط Google Maps ليظهر لأي مندوب جديد.</p>
+          <form id="locationForm" class="form-grid">
+            <label>اسم العميل<input id="locClientName" type="text" list="savedClientsList" maxlength="150" required placeholder="اسم العميل أو المصنع"></label>
+            <label>المنطقة / المحافظة<input id="locPlace" type="text" list="savedPlacesList" maxlength="150" placeholder="مثال: طنطا / كفر الشيخ"></label>
+            <label>رابط خرائط جوجل (Google Maps)
+              <input id="locMapsUrl" type="url" dir="ltr" placeholder="https://maps.google.com/?q=...">
+            </label>
+            <label>ملاحظات الوصول (اختياري)
+              <input id="locNotes" type="text" maxlength="250" placeholder="مثال: بجوار كوبري ... / الدور الأرضي">
+            </label>
+            <input id="locLat" type="hidden">
+            <input id="locLng" type="hidden">
+            <div class="actions-row location-actions-row">
+              <button id="shareCurrentLocationBtn" class="secondary" type="button">📤 مشاركة موقعي الحالي</button>
+              <button id="captureGpsBtn" class="secondary" type="button">📍 تحديد موقعي الحالي (GPS)</button>
+              <button id="saveLocationBtn" class="primary" type="submit">حفظ موقع العميل</button>
+            </div>
+          </form>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>دليل مواقع العملاء المحفوظة</h2>
+            <button id="syncLocationsNowBtn" class="secondary" type="button">تحديث المواقع</button>
+          </div>
+          <div class="filters">
+            <label class="search-label">بحث في المواقع
+              <input id="locationSearchInput" type="search" placeholder="ابحث باسم العميل أو المنطقة أو الملاحظات">
+            </label>
+          </div>
+          <p id="locationsSummary" class="summary-text">المواقع المحفوظة</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>العميل</th>
+                  <th>المنطقة</th>
+                  <th>ملاحظات</th>
+                  <th>أضيف بواسطة</th>
+                  <th>الموقع</th>
+                  <th>إجراء</th>
+                </tr>
+              </thead>
+              <tbody id="locationsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="recordsTab" class="tab-panel">
+        <div class="section-back-bar">
+          <button class="secondary back-to-home-btn" type="button">← القائمة الرئيسية</button>
+        </div>
+        <div id="recordsSyncStatus" class="records-sync-banner error hidden" role="status" aria-live="polite">
+          <span>تعذر فتح السجل الآن.</span>
+          <button id="retryRecordsSyncBtn" class="secondary" type="button">إعادة المحاولة</button>
+        </div>
+        <p id="recordsLastUpdate" class="records-last-update"></p>
+        <div id="recordsHomeView" class="records-view">
+          <div class="panel home-launcher-panel">
+            <div class="home-launcher-head">
+              <h2>السجلات</h2>
+              <p class="muted">اختر نوع السجل الذي تريد استعراضه</p>
+            </div>
+            <div class="home-grid">
+              <button class="home-tile" type="button" data-records-view="trips">
+                <div class="home-tile-top">
+                  <span class="home-tile-icon" aria-hidden="true">🛣️</span>
+                  <span class="home-tile-pill">الرحلات</span>
+                </div>
+                <strong class="home-tile-title">سجل بدل السفر</strong>
+                <span class="home-tile-desc">استعراض الرحلات وبدل السفر والملخص الشهري</span>
+                <span class="home-tile-cta">▶ فتح السجل</span>
+              </button>
+              <button class="home-tile" type="button" data-records-view="extra">
+                <span id="extraRecordsBadge" class="tile-alert-badge hidden" aria-label="أيام إضافية بانتظار المراجعة">0</span>
+                <div class="home-tile-top">
+                  <span class="home-tile-icon" aria-hidden="true">➕</span>
+                  <span class="home-tile-pill">الأيام الإضافية</span>
+                </div>
+                <strong class="home-tile-title">سجل الأيام الإضافية</strong>
+                <span class="home-tile-desc">استعراض أيام العمل الإضافية وحالات المراجعة</span>
+                <span class="home-tile-cta">▶ فتح السجل</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <section id="tripRecordsView" class="records-view hidden">
+          <div class="section-back-bar">
+            <button class="secondary" type="button" data-records-back>← كل السجلات</button>
+          </div>
+          <div class="panel monthly-summary-panel admin-only hidden">
+            <div class="panel-head">
+              <h2>ملخص بدل السفر الشهري</h2>
+              <label>الشهر
+                <input id="summaryMonthInput" type="month">
+              </label>
+            </div>
+            <p id="monthlySummaryCaption" class="summary-text"></p>
+            <div class="table-wrap monthly-summary-wrap">
+              <table class="monthly-summary-table">
+                <thead><tr><th>المندوب</th><th>عدد أيام الرحلات</th><th>إجمالي بدل السفر</th></tr></thead>
+                <tbody id="monthlySummaryBody"></tbody>
+                <tfoot id="monthlySummaryFoot"></tfoot>
+              </table>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h2>سجل بدل السفر</h2>
+              <button id="syncNowBtn" class="secondary" type="button">تحديث من Google Sheets</button>
+            </div>
+            <div class="filters admin-only hidden">
+              <label>من تاريخ<input id="fromDate" type="date"></label>
+              <label>إلى تاريخ<input id="toDate" type="date"></label>
+              <label class="search-label">بحث<input id="tripSearchInput" type="search" placeholder="اسم المندوب أو العميل أو المكان"></label>
+              <button id="exportExcelBtn" class="secondary" type="button">تصدير Excel</button>
+            </div>
+            <p id="recordsSummary" class="summary-text">سجل الرحلات</p>
+            <div class="table-wrap trip-horizontal-wrap">
+              <table>
+                <thead><tr><th>الطابع الزمني</th><th>التاريخ</th><th>المندوب</th><th>المكان</th><th>العميل</th><th>بدل السفر</th><th>إجراء</th></tr></thead>
+                <tbody id="recordsBody"></tbody>
+              </table>
+            </div>
+            <div id="tripsPaginationBar" class="pagination">
+              <button id="prevTripsPageBtn" class="secondary" type="button">السابق</button>
+              <span id="tripsPageInfo">صفحة 1 من 1</span>
+              <button id="nextTripsPageBtn" class="secondary" type="button">التالي</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="extraRecordsView" class="records-view hidden">
+          <div class="section-back-bar">
+            <button class="secondary" type="button" data-records-back>← كل السجلات</button>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h2>سجل الأيام الإضافية</h2>
+              <button id="syncExtraNowBtn" class="secondary" type="button">تحديث من Google Sheets</button>
+            </div>
+            <div class="filters admin-only hidden">
+              <label>من تاريخ<input id="extraFromDate" type="date"></label>
+              <label>إلى تاريخ<input id="extraToDate" type="date"></label>
+              <label class="search-label">بحث<input id="extraSearchInput" type="search" placeholder="اسم المندوب أو سبب التكليف"></label>
+              <button id="exportExtraExcelBtn" class="secondary" type="button">تصدير Excel أيام إضافية</button>
+            </div>
+            <p id="extraRecordsSummary" class="summary-text">سجل أيام العمل الإضافية</p>
+            <div id="extraBulkReviewControls" class="bulk-review-actions admin-only hidden">
+              <strong id="extraPendingReviewCount"></strong>
+              <button id="approveAllExtraBtn" class="btn btn-success" type="button">قبول كل الأيام المعلّقة</button>
+              <button id="rejectAllExtraBtn" class="btn btn-danger" type="button">رفض كل الأيام المعلّقة</button>
+              <button id="retryFailedExtraBtn" class="btn btn-secondary hidden" type="button">إعادة إرسال القرارات المتعذرة</button>
+            </div>
+            <div class="table-wrap rep-landscape-wrap">
+              <table>
+                <thead><tr><th>الطابع الزمني</th><th>التاريخ</th><th>المندوب</th><th>السبب / الملاحظات</th><th>صورة الإثبات</th><th>الحالة</th><th>إجراء</th></tr></thead>
+                <tbody id="extraRecordsBody"></tbody>
+              </table>
+            </div>
+            <div id="extraPaginationBar" class="pagination">
+              <button id="prevExtraPageBtn" class="secondary" type="button">السابق</button>
+              <span id="extraPageInfo">صفحة 1 من 1</span>
+              <button id="nextExtraPageBtn" class="secondary" type="button">التالي</button>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <section id="settlementTab" class="tab-panel">
+        <div class="section-back-bar">
+          <button class="secondary back-to-home-btn" type="button">← القائمة الرئيسية</button>
+        </div>
+        <div class="panel">
+          <h2>تسوية العهدة - البسكول والكارتات</h2>
+          <p class="muted">العهدة السابقة والخصومات الخاصة بالبسكول والكارتات في خانة واحدة، مع تذكر الرصيد المتبقي للمندوب.</p>
+          <form id="settlementForm" class="form-grid combined-custody-form">
+            <label>التاريخ<input id="settlementDate" type="date" required></label>
+            <label id="settlementRepLabel">اسم المندوب<select id="settlementRepSelect" required></select></label>
+            <label>العهده السابقه (جنيه)<input id="settlementPriorBalance" type="number" min="0" step="0.01" value="0" inputmode="decimal"></label>
+
+            <div class="custody-items-field">
+              <div class="panel-head"><h3>البسكول</h3></div>
+              <div id="settlementPoundsItems" class="custody-items"></div>
+              <button id="addSettlementPoundsBtn" class="secondary" type="button">+ إضافة بند بسكول</button>
+            </div>
+
+            <div class="custody-items-field">
+              <div class="panel-head"><h3>الكارتات</h3></div>
+              <div id="settlementCardsItems" class="custody-items"></div>
+              <button id="addSettlementCardsBtn" class="secondary" type="button">+ إضافة بند كارتات</button>
+            </div>
+
+            <div class="settlement-totals" aria-live="polite">
+              <div><span>العهده السابقه</span><strong id="custodyPriorTotal">0.00 جنيه</strong></div>
+              <div><span>إجمالي البسكول</span><strong id="custodyPoundsTotal">0.00 جنيه</strong></div>
+              <div><span>إجمالي الكارتات</span><strong id="custodyCardsTotal">0.00 جنيه</strong></div>
+              <div><span>الباقي مع المندوب</span><strong id="custodyRemaining">0.00 جنيه</strong></div>
+            </div>
+
+            <div class="actions-row settlement-actions">
+              <button id="saveSettlementBtn" class="primary" type="submit">حفظ العهده</button>
+              <button id="shareSettlementBtn" class="secondary" type="button">مشاركة التفاصيل والصور</button>
+            </div>
+
+            <div class="settlement-expenses-field hidden">
+              <div class="panel-head">
+                <h3>المبالغ المصروفة</h3>
+              </div>
+              <div id="settlementExpenses" class="settlement-expenses"></div>
+              <div class="settlement-add-expense-wrap">
+                <button id="addSettlementExpenseBtn" class="secondary" type="button">+ إضافة مصروف آخر</button>
+              </div>
+            </div>
+          </form>
+        </div>
+        <div class="panel">
+          <h2>التسويات المسجلة</h2>
+          <p id="settlementsSummary" class="summary-text">آخر 10 تسويات محفوظة في Google Sheets.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>التاريخ</th><th>المندوب</th><th>إجمالي المبلغ</th><th>المصروف</th><th>المتبقي</th><th>الحالة</th></tr></thead>
+              <tbody id="settlementsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="poundsTab" class="tab-panel">
+        <div class="section-back-bar">
+          <button class="secondary back-to-home-btn" type="button">← القائمة الرئيسية</button>
+        </div>
+        <div class="panel custody-panel">
+          <h2>عهدة البسكول</h2>
+          <p class="muted">أضف بند أو أكثر من البسكول للعميل، وسيخصم المبلغ من آخر رصيد محفوظ للمندوب ويبقى المتبقي معه.</p>
+          <form id="poundsForm" class="form-grid custody-form">
+            <label>التاريخ<input id="poundsDate" type="date" required></label>
+            <label id="poundsRepLabel">اسم المندوب<select id="poundsRepSelect" required></select></label>
+            <label>آخر رصيد مع المندوب (جنيه)<input id="poundsPriorBalance" type="number" min="0" step="0.01" value="0" inputmode="decimal"></label>
+            <div class="custody-items-field">
+              <div class="panel-head"><h3>بنود البسكول</h3></div>
+              <div id="poundsItems" class="custody-items"></div>
+              <button id="addPoundsItemBtn" class="secondary" type="button">+ إضافة بند بسكول</button>
+            </div>
+            <div class="settlement-totals custody-totals" aria-live="polite">
+              <div><span>الرصيد قبل الخصم</span><strong id="poundsBefore">0.00 جنيه</strong></div>
+              <div><span>إجمالي البسكول المخصوم</span><strong id="poundsSpent">0.00 جنيه</strong></div>
+              <div><span>الباقي مع المندوب</span><strong id="poundsRemaining">0.00 جنيه</strong></div>
+            </div>
+            <div class="actions-row settlement-actions">
+              <button id="savePoundsBtn" class="primary" type="submit">حفظ عهدة البسكول</button>
+              <button id="sharePoundsBtn" class="secondary" type="button">مشاركة عهدة البسكول</button>
+            </div>
+          </form>
+        </div>
+        <div class="panel">
+          <h2>سجلات عهدة البسكول</h2>
+          <div id="poundsRecords" class="custody-records"></div>
+        </div>
+      </section>
+
+      <section id="cardsTab" class="tab-panel">
+        <div class="section-back-bar">
+          <button class="secondary back-to-home-btn" type="button">← القائمة الرئيسية</button>
+        </div>
+        <div class="panel custody-panel">
+          <h2>عهدة الكارتات</h2>
+          <p class="muted">أضف كارتات أكثر من مرة، خصمها من آخر رصيد للمندوب، وارفق إثباتات الصور ومشاركتها بالتفصيل.</p>
+          <form id="cardsForm" class="form-grid custody-form">
+            <label>التاريخ<input id="cardsDate" type="date" required></label>
+            <label id="cardsRepLabel">اسم المندوب<select id="cardsRepSelect" required></select></label>
+            <label>آخر رصيد مع المندوب (جنيه)<input id="cardsPriorBalance" type="number" min="0" step="0.01" value="0" inputmode="decimal"></label>
+            <div class="custody-items-field">
+              <div class="panel-head"><h3>بنود الكارتات</h3></div>
+              <div id="cardsItems" class="custody-items"></div>
+              <button id="addCardsItemBtn" class="secondary" type="button">+ إضافة بند كارتات</button>
+            </div>
+            <div class="settlement-totals custody-totals" aria-live="polite">
+              <div><span>الرصيد قبل الخصم</span><strong id="cardsBefore">0.00 جنيه</strong></div>
+              <div><span>إجمالي الكارتات المخصومة</span><strong id="cardsSpent">0.00 جنيه</strong></div>
+              <div><span>الباقي مع المندوب</span><strong id="cardsRemaining">0.00 جنيه</strong></div>
+            </div>
+            <div class="actions-row settlement-actions">
+              <button id="saveCardsBtn" class="primary" type="submit">حفظ عهدة الكارتات</button>
+              <button id="shareCardsBtn" class="secondary" type="button">مشاركة عهدة الكارتات</button>
+            </div>
+          </form>
+        </div>
+        <div class="panel">
+          <h2>سجلات عهدة الكارتات</h2>
+          <div id="cardsRecords" class="custody-records"></div>
+        </div>
+      </section>
+
+      <section id="adminTab" class="tab-panel">
+        <div class="section-back-bar">
+          <button class="secondary back-to-home-btn" type="button">← القائمة الرئيسية</button>
+        </div>
+        <div class="panel">
+          <h2>مؤشرات الأداء السريعة</h2>
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <span>رحلات الشهر</span>
+              <strong id="kpiMonthTrips">0</strong>
+            </div>
+            <div class="kpi-card">
+              <span>إجمالي بدلات الشهر</span>
+              <strong id="kpiMonthAllowance">0.00 ج.م</strong>
+            </div>
+            <div class="kpi-card kpi-card-alert">
+              <span>أيام إضافية للمراجعة</span>
+              <strong id="kpiPendingExtra">0</strong>
+              <button id="kpiReviewExtraBtn" class="btn btn-secondary btn-sm" type="button">مراجعة الآن</button>
+            </div>
+            <div class="kpi-card">
+              <span>مواقع العملاء المحفوظة</span>
+              <strong id="kpiLocationsCount">0</strong>
+            </div>
+          </div>
+          <div class="panel performance-panel">
+            <div class="panel-head">
+              <h2>تقرير الأداء الشهري والرسوم البيانية</h2>
+              <label>الشهر<input id="performanceMonthInput" type="month"></label>
+            </div>
+            <div class="performance-grid">
+              <div class="chart-card">
+                <h3>مقارنة المناديب بالرحلات والبدلات</h3>
+                <div id="repPerformanceChart" class="bar-chart"></div>
+              </div>
+              <div class="chart-card">
+                <h3>أكثر المناطق نشاطًا</h3>
+                <div id="areaPerformanceChart" class="bar-chart"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>بدل السفر الافتراضي</h2>
+          <div class="inline-form"><label>قيمة البدل (جنيه)<input id="defaultAllowanceInput" type="number" min="0" step="0.01"></label><button id="saveAllowanceBtn" class="primary" type="button">حفظ البدل</button></div>
+        </div>
+        <div class="panel">
+          <h2>إضافة مندوب أو مشرف</h2>
+          <form id="addRepForm" class="form-grid">
+            <label>الاسم<input id="newRepName" required></label>
+            <label>رقم التليفون<input id="newRepPhone" type="tel" inputmode="numeric" required></label>
+            <label>نوع الحساب<select id="newRepRole"><option value="rep">مندوب</option><option value="admin">مشرف</option></select></label>
+            <button class="primary" type="submit">إضافة الحساب</button>
+          </form>
+        </div>
+        <div class="panel">
+          <h2>الحسابات المسجلة</h2>
+          <ul id="repsList" class="reps-list"></ul>
+        </div>
+        <div class="panel">
+          <h2>مزامنة البيانات</h2>
+          <p id="syncStatus" class="notice sync-status">حالة المزامنة جاهزة.</p>
+          <button id="syncNowAdminBtn" class="secondary" type="button" onclick="document.getElementById('syncNowBtn').click()">مزامنة الآن</button>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <footer>Designed &amp; Structured by ALI RAGAB - TAGADDOD</footer>
+  <script defer src="analysis.js?v=tagaddod-v4"></script>
+  <script defer src="app.js?v=tagaddod-v13"></script>
+  <script>
+    (function () {
+      const splash = document.getElementById("appSplash");
+      const skip = document.getElementById("skipSplashBtn");
+      let splashTimer = null;
+      function hideSplash() {
+        if (!splash) return;
+        clearTimeout(splashTimer);
+        splash.classList.add("hidden");
+        setTimeout(() => splash.remove(), 220);
+      }
+      skip?.addEventListener("click", hideSplash);
+      splashTimer = setTimeout(hideSplash, 1000);
+      if ("serviceWorker" in navigator) {
+        const alreadyControlled = Boolean(navigator.serviceWorker.controller);
+        let refreshing = false;
+        if (alreadyControlled) {
+          navigator.serviceWorker.addEventListener("controllerchange", () => {
+            if (refreshing) return;
+            refreshing = true;
+            window.location.reload();
+          });
+        }
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("./sw.js").then((registration) => {
+            const checkForUpdates = () => {
+              registration.update().catch((error) => console.warn("تعذر فحص تحديث التطبيق.", error));
+            };
+            checkForUpdates();
+            window.addEventListener("online", checkForUpdates);
+            window.setInterval(checkForUpdates, 5 * 60 * 1000);
+          }).catch((error) => console.warn("تعذر تسجيل Service Worker.", error));
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
