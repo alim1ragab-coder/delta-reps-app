@@ -27,13 +27,14 @@ jobs:
       - name: Prepare Web Assets
         run: |
           mkdir -p www
-          cp *.html *.css *.js *.json *.png *.svg www/ 2>/dev/null || true
+          cp index.html styles.css app.js analysis.js manifest.json sw.js icon.png www/ 2>/dev/null || true
+          cp icon.svg logo.png splash_banner.png version.json www/ 2>/dev/null || true
 
       - name: Initialize Capacitor and Add Android
         run: |
           npm init -y
-          npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/geolocation @capacitor/camera
-          npx cap init "TAGADDOD FLEET" "com.tagaddod.fleet" --web-dir www
+          npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/geolocation
+          npx cap init "TAGADDOD FLEET" "com.tagaddod.fleet" --web-dir www --npm-client npm
           npx cap add android
 
       - name: Add Location and Camera Permissions
