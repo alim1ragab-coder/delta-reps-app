@@ -271,6 +271,11 @@
             </div>
           </div>
 
+          <div id="labClientLocationSaveBox" class="notice success lab-client-location-save hidden" role="status">
+            <span>📍 هذا العميل غير مسجل في دليل المواقع. يمكنك تسجيل موقعه الحالي.</span>
+            <button id="labSaveClientLocationBtn" class="lab-button lab-button-share" type="button">تسجيل موقع العميل</button>
+          </div>
+
           <div class="lab-card-footer">Programmed by .Ali Ragab - TAGADDOD</div>
 
           <div class="actions-row lab-actions-center">
@@ -339,6 +344,7 @@
             <input id="locLat" type="hidden">
             <input id="locLng" type="hidden">
             <div class="actions-row location-actions-row">
+              <button id="shareCurrentLocationBtn" class="secondary" type="button">📤 مشاركة موقعي الحالي</button>
               <button id="captureGpsBtn" class="secondary" type="button">📍 تحديد موقعي الحالي (GPS)</button>
               <button id="saveLocationBtn" class="primary" type="submit">حفظ موقع العميل</button>
             </div>
@@ -592,8 +598,8 @@
   </main>
 
   <footer>Designed &amp; Structured by ALI RAGAB - TAGADDOD</footer>
-  <script defer src="analysis.js?v=tagaddod-v1"></script>
-  <script defer src="app.js?v=tagaddod-v1"></script>
+  <script defer src="analysis.js?v=tagaddod-v4"></script>
+  <script defer src="app.js?v=tagaddod-v7"></script>
   <script>
     (function () {
       const splash = document.getElementById("appSplash");

@@ -696,6 +696,14 @@ button.danger:hover:not(:disabled) {
   font-weight: 700;
 }
 
+.lab-client-location-save {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .settlement-add-expense-wrap {
   margin-top: 12px;
   display: flex;

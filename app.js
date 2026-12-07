@@ -3,8 +3,9 @@
   "use strict";
 
   const CONFIG = {
-    appVersion: "1.0.0",
+    appVersion: "1.0.1",
     updateCheckUrl: "https://raw.githubusercontent.com/aliragab-coder/delta-reps/main/version.json",
+    apkDownloadUrl: "https://download1585.mediafire.com/wa3qryug1negBGg6xzQ_0ZaBWGoSuFUT7zu2Q8rxQKJ40SpRaE1SVxbBNTm5qFHjDyc_2zl_as7yCsc-ifLLLjTNmFtXu6Wm_IkmYW0d-zgVY1uM6MhE4RKV-IpEGpKJQXzEetM5tr-_R74Y1Zl890xGMqOKTqrRr3Wfv0C0dE95eQUM/uix0ba43m8sboda/________________tagaddod.apk",
     sheetUrl: "https://script.google.com/macros/s/AKfycbyMqCsUjiVPar4v2_rMdQb5tqspYuBTUudBcQQ6iWQbvZuM0LEJvphI7eXw4Lnh7jhwGw/exec",
     xlsxUrl: "https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js",
     sessionKey: "delta_session_token_v5",
@@ -776,12 +777,19 @@
   }
 
   async function checkForAppUpdate(manual = false) {
+    if (manual) {
+      if (!CONFIG.apkDownloadUrl) {
+        showToast("لم يتم تحديد رابط تحميل الإصدار الجديد.", "warning");
+        return;
+      }
+      const opened = window.open(CONFIG.apkDownloadUrl, "_blank");
+      if (!opened) window.location.href = CONFIG.apkDownloadUrl;
+      return;
+    }
     if (!CONFIG.updateCheckUrl) {
-      if (manual) showToast("لم يتم تحديد رابط ملف التحديثات بعد.", "warning");
       return;
     }
     if (!navigator.onLine) {
-      if (manual) showToast("اتصل بالإنترنت أولاً للبحث عن تحديثات.", "warning");
       return;
     }
     try {
@@ -802,7 +810,6 @@
         showToast(`أنت على أحدث إصدار بالفعل (v${CONFIG.appVersion}).`, "success");
       }
     } catch (_) {
-      if (manual) showToast("تعذر التحقق من وجود تحديثات حالياً.", "error");
     }
   }
 
@@ -1031,6 +1038,33 @@
         openLink.rel = "noopener noreferrer";
         openLink.textContent = "📍 فتح الخريطة";
         mapActions.appendChild(openLink);
+
+        const shareBtn = document.createElement("button");
+        shareBtn.type = "button";
+        shareBtn.className = "btn btn-secondary btn-sm";
+        shareBtn.textContent = "مشاركة";
+        shareBtn.setAttribute("aria-label", `مشاركة موقع ${loc.clientName || "العميل"}`);
+        shareBtn.addEventListener("click", async () => {
+          const title = `موقع العميل ${loc.clientName || ""}`.trim();
+          const details = [
+            title,
+            loc.place ? `المنطقة: ${loc.place}` : "",
+            loc.notes ? `ملاحظات الوصول: ${loc.notes}` : ""
+          ].filter(Boolean).join("\n");
+          if (!navigator.share) {
+            showToast("قائمة مشاركة الهاتف غير متاحة. أعد بناء التطبيق بأحدث إصدار من FreeWebToApk.", "error", 7000);
+            return;
+          }
+          try {
+            await navigator.share({ title, text: details, url: loc.mapsUrl });
+            showToast("تم فتح قائمة مشاركة الموقع.", "success");
+          } catch (error) {
+            if (error.name !== "AbortError") {
+              showToast(`تعذر فتح قائمة المشاركة: ${error.message || "خطأ غير معروف"}`, "error", 7000);
+            }
+          }
+        });
+        mapActions.appendChild(shareBtn);
 
         const copyBtn = document.createElement("button");
         copyBtn.type = "button";
@@ -1635,6 +1669,7 @@
     renderDatalists();
     syncTripClientHint();
     renderLocations();
+    window.refreshLabClientLocationAction?.();
     renderMonthlySummary();
     renderAdminKpis();
     renderTrips();
@@ -2052,33 +2087,112 @@
     });
   }
 
-  function captureGpsLocation() {
-    return new Promise((resolve) => {
-      if (!navigator.geolocation) {
-        showToast("المتصفح أو الجهاز لا يدعم تحديد الموقع GPS.", "error", 5000);
-        return resolve(false);
-      }
+  function getCurrentGpsCoordinates() {
+    if (!navigator.geolocation) return Promise.reject(new Error("المتصفح أو الجهاز لا يدعم تحديد الموقع GPS."));
+    if (!window.isSecureContext) return Promise.reject(new Error("تحديد الموقع يعمل فقط عبر HTTPS أو localhost. افتح التطبيق برابط آمن HTTPS."));
+    return new Promise((resolve, reject) => {
       navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const lat = Number(position.coords.latitude.toFixed(6));
-          const lng = Number(position.coords.longitude.toFixed(6));
-          if ($("locLat")) $("locLat").value = String(lat);
-          if ($("locLng")) $("locLng").value = String(lng);
-          if ($("locMapsUrl")) $("locMapsUrl").value = `https://www.google.com/maps?q=${lat},${lng}`;
-          showToast("تم التقاط موقعك الحالي بنجاح.", "success");
-          resolve(true);
-        },
+        (position) => resolve({
+          lat: Number(position.coords.latitude.toFixed(6)),
+          lng: Number(position.coords.longitude.toFixed(6))
+        }),
         (err) => {
-          const msg = err.code === 1
-            ? "تم رفض إذن الوصول للموقع. فعّل GPS واسمح للتطبيق بالموقع."
-            : "تعذر التقاط الموقع الآن. تأكد من تشغيل GPS أو الصق رابط الخريطة يدويًا.";
-          showToast(msg, "error", 6000);
-          resolve(false);
+          let message = "تعذر التقاط الموقع الآن. تأكد من تشغيل GPS أو الصق رابط الخريطة يدويًا.";
+          if (err.code === 1) {
+            message = "تم رفض إذن الموقع. افتح إعدادات التطبيق أو المتصفح للموقع، فعّل الأذونات واضبط الموقع على السماح.";
+          } else if (err.code === 2) {
+            message = "خدمة الموقع غير متاحة حاليًا. فعّل الموقع من إعدادات هاتفك واتصل بالإنترنت.";
+          } else if (err.code === 3) {
+            message = "استغرق تحديد الموقع وقتًا طويلًا. انتقل إلى مكان مفتوح أو فعّل الدقة العالية وحاول مرة أخرى.";
+          }
+          reject(new Error(message));
         },
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
       );
     });
   }
+
+  async function captureGpsLocation() {
+    try {
+      const { lat, lng } = await getCurrentGpsCoordinates();
+      if ($("locLat")) $("locLat").value = String(lat);
+      if ($("locLng")) $("locLng").value = String(lng);
+      if ($("locMapsUrl")) $("locMapsUrl").value = `https://www.google.com/maps?q=${lat},${lng}`;
+      showToast("تم التقاط موقعك الحالي بنجاح.", "success");
+      return true;
+    } catch (error) {
+      showToast(error.message || "تعذر التقاط الموقع الحالي.", "error", 7000);
+      return false;
+    }
+  }
+
+  async function shareCurrentLocation(clientName = "") {
+    try {
+      const { lat, lng } = await getCurrentGpsCoordinates();
+      const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+      const name = String(clientName || "").trim();
+      const title = name ? `موقع العميل ${name}` : "موقعي الحالي";
+      const text = `${title}: ${mapsUrl}`;
+      if (!navigator.share) {
+        throw new Error("قائمة مشاركة الهاتف غير متاحة. أعد بناء التطبيق بأحدث إصدار من FreeWebToApk.");
+      }
+      try {
+        await navigator.share({ title, text, url: mapsUrl });
+        showToast("تم فتح قائمة مشاركة الموقع.", "success");
+        return true;
+      } catch (error) {
+        if (error.name === "AbortError") return false;
+        throw new Error(`تعذر فتح قائمة المشاركة: ${error.message || "خطأ غير معروف"}`);
+      }
+    } catch (error) {
+      showToast(error.message || "تعذر التقاط الموقع الحالي.", "error", 7000);
+      return false;
+    }
+  }
+
+  window.shareCurrentLocation = shareCurrentLocation;
+  window.hasSavedClientLocation = (clientName) => {
+    const normalizeName = (value) => String(value || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("ar-EG");
+    const name = normalizeName(clientName);
+    if (!name) return false;
+    const locations = [...queuedLocalRecords("add_location"), ...(state.clientLocations || [])];
+    return locations.some((location) =>
+      normalizeName(location.clientName) === name && Boolean(String(location.mapsUrl || "").trim())
+    );
+  };
+  window.registerCurrentClientLocation = async (clientName) => {
+    const name = String(clientName || "").trim();
+    if (!name) throw new Error("أدخل اسم العميل أولًا.");
+    if (name.length > 150) throw new Error("اسم العميل أطول من المسموح.");
+    if (!state.user) {
+      openLogin();
+      return false;
+    }
+    if (window.hasSavedClientLocation(name)) {
+      window.refreshLabClientLocationAction?.();
+      showToast("هذا العميل مسجل بالفعل في دليل المواقع.", "warning");
+      return false;
+    }
+    const { lat, lng } = await getCurrentGpsCoordinates();
+    if (!state.user) {
+      openLogin();
+      return false;
+    }
+    if (window.hasSavedClientLocation(name)) {
+      window.refreshLabClientLocationAction?.();
+      showToast("تم تسجيل موقع هذا العميل بالفعل.", "warning");
+      return false;
+    }
+    const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+    return enqueueMutation("add_location", {
+      clientName: name,
+      place: "",
+      mapsUrl,
+      lat: String(lat),
+      lng: String(lng),
+      notes: ""
+    });
+  };
 
   function bindEvents() {
     bindProgressClick($("checkUpdateBtn"), "جاري الفحص...", () => checkForAppUpdate(true));
@@ -2171,6 +2285,7 @@
       });
     });
 
+    bindProgressClick($("shareCurrentLocationBtn"), "جاري تحديد ومشاركة الموقع...", () => shareCurrentLocation());
     bindProgressClick($("captureGpsBtn"), "جاري تحديد الموقع...", captureGpsLocation);
     $("locationForm")?.addEventListener("submit", (event) => {
       event.preventDefault();

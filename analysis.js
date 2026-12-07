@@ -45,6 +45,17 @@
     box.classList.remove("hidden");
   }
 
+  function refreshClientLocationSaveAction() {
+    const box = $("labClientLocationSaveBox");
+    const clientName = rawText("labClientName");
+    const shouldShow = hasCalculated &&
+      Boolean(clientName) &&
+      !window.hasSavedClientLocation?.(clientName);
+    box?.classList.toggle("hidden", !shouldShow);
+  }
+
+  window.refreshLabClientLocationAction = refreshClientLocationSaveAction;
+
   function validateLabInputs() {
     const acidsRaw = rawText("labAcids");
     const emptyRaw = rawText("labEmptyWeight");
@@ -128,6 +139,7 @@
       if ($("resSedimentPct")) $("resSedimentPct").textContent = "0.00%";
       if ($("resAcidPct")) $("resAcidPct").textContent = "0.00%";
       if ($("resDeductionPerTon")) $("resDeductionPerTon").textContent = "0";
+      refreshClientLocationSaveAction();
       return;
     }
     const res = computeAnalysis();
@@ -135,6 +147,7 @@
     if ($("resSedimentPct")) $("resSedimentPct").textContent = `${res.sedimentPct.toFixed(2)}%`;
     if ($("resAcidPct")) $("resAcidPct").textContent = `${res.acidPct.toFixed(2)}%`;
     if ($("resDeductionPerTon")) $("resDeductionPerTon").textContent = String(res.deductionPerTon);
+    refreshClientLocationSaveAction();
   }
 
   function clearLabInputs() {
@@ -358,6 +371,7 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => {
+    $("labClientName")?.addEventListener("input", refreshClientLocationSaveAction);
     ["labAcids", "labEmptyWeight", "labBeforeBoil", "labAfterBoil", "labSedimentWeight"].forEach((id) => {
       $(id)?.addEventListener("input", () => {
         showLabValidation("");
@@ -383,6 +397,28 @@
     });
     $("shareLabImageBtn")?.addEventListener("click", (event) => {
       withAnalysisButtonProgress(event.currentTarget, "جاري تجهيز صورة التحليل...", shareAnalysisImage);
+    });
+    $("labSaveClientLocationBtn")?.addEventListener("click", (event) => {
+      withAnalysisButtonProgress(event.currentTarget, "جاري تحديد وحفظ موقع العميل...", async () => {
+        const clientName = rawText("labClientName");
+        if (!hasCalculated) {
+          window.showAppToast?.("احسب التحليل أولًا.", "warning");
+          return false;
+        }
+        if (!clientName) {
+          window.showAppToast?.("اكتب اسم العميل أولًا.", "warning");
+          return false;
+        }
+        if (window.hasSavedClientLocation?.(clientName)) {
+          refreshClientLocationSaveAction();
+          window.showAppToast?.("هذا العميل مسجل بالفعل في دليل المواقع.", "warning");
+          return false;
+        }
+        if (typeof window.registerCurrentClientLocation !== "function") {
+          throw new Error("تعذر تسجيل موقع العميل. أعد تحميل التطبيق وحاول مرة أخرى.");
+        }
+        return window.registerCurrentClientLocation(clientName);
+      });
     });
     $("clearLabFormBtn")?.addEventListener("click", clearLabInputs);
     updateDisplay();
