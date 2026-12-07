@@ -8,7 +8,7 @@
   <title>مشغلي الحركة | TAGADDOD</title>
   <link rel="icon" href="icon.png" type="image/png">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="styles.css?v=tagaddod-v2">
+  <link rel="stylesheet" href="styles.css?v=tagaddod-v3">
 </head>
 <body>
   <div id="appSplash" class="app-splash" role="dialog" aria-label="شاشة بدء التطبيق">
@@ -127,22 +127,24 @@
       </section>
 
       <nav id="appTabs" class="tabs hidden" aria-label="أقسام التطبيق">
-        <button class="tab-btn active" data-tab="homeTab" type="button">القائمة الرئيسية</button>
-        <button class="tab-btn" data-tab="analysisTab" type="button">تحليل العينات</button>
-        <button class="tab-btn" data-tab="newTripTab" type="button">تسجيل بدل السفر</button>
-        <button class="tab-btn" data-tab="extraDayTab" type="button">تسجيل يوم عمل إضافي</button>
-        <button class="tab-btn" data-tab="locationsTab" type="button">مواقع العملاء</button>
+        <button class="tab-btn active" data-tab="homeTab" type="button"><span class="tab-btn-icon" aria-hidden="true">🏠</span><span class="tab-btn-label">القائمة الرئيسية</span></button>
+        <button class="tab-btn" data-tab="analysisTab" type="button"><span class="tab-btn-icon" aria-hidden="true">🧪</span><span class="tab-btn-label">تحليل العينات</span></button>
+        <button class="tab-btn" data-tab="newTripTab" type="button"><span class="tab-btn-icon" aria-hidden="true">🛣️</span><span class="tab-btn-label">تسجيل بدل السفر</span></button>
+        <button class="tab-btn" data-tab="extraDayTab" type="button"><span class="tab-btn-icon" aria-hidden="true">➕</span><span class="tab-btn-label">تسجيل يوم عمل إضافي</span></button>
+        <button class="tab-btn" data-tab="locationsTab" type="button"><span class="tab-btn-icon" aria-hidden="true">📍</span><span class="tab-btn-label">مواقع العملاء</span></button>
         <button class="tab-btn" data-tab="recordsTab" type="button">
-          السجلات
+          <span class="tab-btn-icon" aria-hidden="true">📋</span>
+          <span class="tab-btn-label">السجلات</span>
           <span id="recordsTabBadge" class="nav-badge hidden" aria-label="طلبات بانتظار المراجعة">0</span>
         </button>
-        <button class="tab-btn" data-tab="settlementTab" type="button">تسوية العهدة</button>
-        <button class="tab-btn admin-only hidden" data-tab="adminTab" type="button">إدارة النظام</button>
+        <button class="tab-btn" data-tab="settlementTab" type="button"><span class="tab-btn-icon" aria-hidden="true">💼</span><span class="tab-btn-label">تسوية العهدة</span></button>
+        <button class="tab-btn admin-only hidden" data-tab="adminTab" type="button"><span class="tab-btn-icon" aria-hidden="true">⚙️</span><span class="tab-btn-label">إدارة النظام</span></button>
       </nav>
 
       <section id="homeTab" class="tab-panel active">
         <div class="panel home-launcher-panel">
           <div class="home-launcher-head">
+            <span class="home-launcher-kicker">خدماتك اليومية في مكان واحد</span>
             <h2>القائمة الرئيسية</h2>
             <p class="muted">اختر القسم المطلوب للدخول إليه مباشرة</p>
           </div>
