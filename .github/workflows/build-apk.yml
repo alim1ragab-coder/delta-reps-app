@@ -34,7 +34,7 @@ jobs:
         run: |
           npm init -y
           npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/geolocation
-          npx cap init "TAGADDOD FLEET" "com.tagaddod.fleet" --web-dir www --npm-client npm
+          npx cap init "TAGADDOD FLEET" "com.tagaddod.fleet" --web-dir www
           npx cap add android
 
       - name: Add Location and Camera Permissions
