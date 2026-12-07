@@ -33,7 +33,7 @@ jobs:
       - name: Initialize Capacitor and Add Android
         run: |
           npm init -y
-          npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/geolocation
+          npm install @capacitor/core @capacitor/cli @capacitor/android
           npx cap init "TAGADDOD FLEET" "com.tagaddod.fleet" --web-dir www
           npx cap add android
 
