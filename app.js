@@ -3,7 +3,7 @@
   "use strict";
 
   const CONFIG = {
-    appVersion: "1.0.1",
+    appVersion: "2.0.0",
     updateCheckUrl: "./version.json",
     sheetUrl: "https://script.google.com/macros/s/AKfycbyMqCsUjiVPar4v2_rMdQb5tqspYuBTUudBcQQ6iWQbvZuM0LEJvphI7eXw4Lnh7jhwGw/exec",
     xlsxUrl: "https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js",
@@ -806,6 +806,31 @@
     return CONFIG.appVersion;
   }
 
+  let pendingUpdateDownload = null;
+
+  function triggerUpdateApkDownload() {
+    if (!pendingUpdateDownload) return;
+    const link = document.createElement("a");
+    link.href = pendingUpdateDownload.url;
+    link.download = `TAGADDOD-${pendingUpdateDownload.version}.apk`;
+    link.rel = "noopener";
+    link.hidden = true;
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
+
+  function showUpdateDownloadScreen(apkUrl, version) {
+    const downloadUrl = new URL(apkUrl, window.location.href);
+    if (downloadUrl.protocol !== "https:") {
+      throw new Error("رابط التحديث يجب أن يكون آمنًا ويبدأ بـ https.");
+    }
+    pendingUpdateDownload = { url: downloadUrl.href, version };
+    $("updateDownloadVersion").textContent = `الإصدار الجديد: ${version}`;
+    $("updateDownloadModal").classList.remove("hidden");
+    triggerUpdateApkDownload();
+  }
+
   async function checkForAppUpdate(manual = false) {
     if (!CONFIG.updateCheckUrl) {
       if (manual) showToast("رابط فحص التحديث غير مُعدّ.", "error");
@@ -833,7 +858,7 @@
         if (!apkUrl) throw new Error("يوجد إصدار أحدث لكن رابط تحميله غير مُعدّ.");
         const msg = `يتوفر إصدار جديد (${latestVersion}) — الإصدار الحالي (${currentVersion})${notes ? `\n\nالتحديثات:\n${notes}` : ""}\n\nهل تريد تحميل النسخة الجديدة الآن؟`;
         if (confirm(msg) && apkUrl) {
-          window.open(apkUrl, "_blank");
+          showUpdateDownloadScreen(apkUrl, latestVersion);
         }
       } else if (manual) {
         const statusMessage = versionComparison === 0
@@ -2230,6 +2255,10 @@
 
   function bindEvents() {
     bindProgressClick($("checkUpdateBtn"), "جاري الفحص...", () => checkForAppUpdate(true));
+    $("retryUpdateDownloadBtn").addEventListener("click", triggerUpdateApkDownload);
+    $("closeUpdateDownloadBtn").addEventListener("click", () => {
+      $("updateDownloadModal").classList.add("hidden");
+    });
     $("retryFloatingSyncBtn").addEventListener("click", async (event) => {
       const button = event.currentTarget;
       button.disabled = true;

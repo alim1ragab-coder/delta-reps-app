@@ -1,9 +1,9 @@
 const CACHE_PREFIX = "tagaddod-cache-";
-const CACHE_NAME = "tagaddod-cache-v62";
+const CACHE_NAME = "tagaddod-cache-v63";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=tagaddod-v1",
+  "./styles.css?v=tagaddod-v2",
   "./app.js?v=tagaddod-v8",
   "./analysis.js?v=tagaddod-v4",
   "./manifest.json",

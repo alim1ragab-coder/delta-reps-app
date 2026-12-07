@@ -8,7 +8,7 @@
   <title>مشغلي الحركة | TAGADDOD</title>
   <link rel="icon" href="icon.png" type="image/png">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="styles.css?v=tagaddod-v1">
+  <link rel="stylesheet" href="styles.css?v=tagaddod-v2">
 </head>
 <body>
   <div id="appSplash" class="app-splash" role="dialog" aria-label="شاشة بدء التطبيق">
@@ -17,6 +17,24 @@
       <button id="skipSplashBtn" type="button">تخطي</button>
     </div>
   </div>
+  <section id="updateDownloadModal" class="update-download-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="updateDownloadTitle" aria-describedby="updateDownloadInstructions">
+    <div class="update-download-card">
+      <div class="update-download-icon" aria-hidden="true">↓</div>
+      <h2 id="updateDownloadTitle">يجري الآن تنزيل التحديث</h2>
+      <p id="updateDownloadVersion" class="update-download-version"></p>
+      <div class="update-download-progress" role="progressbar" aria-label="يجري طلب تنزيل التحديث">
+        <span></span>
+      </div>
+      <p id="updateDownloadInstructions" class="update-download-instructions">
+        راجع شريط الإشعارات لمتابعة التنزيل. بعد اكتماله، افتح إشعار ملف APK واضغط «تثبيت» أو «تحديث».
+      </p>
+      <p class="update-download-hint">إذا لم يظهر إشعار التنزيل، اضغط «إعادة المحاولة».</p>
+      <div class="actions-row update-download-actions">
+        <button id="retryUpdateDownloadBtn" class="primary" type="button">إعادة المحاولة</button>
+        <button id="closeUpdateDownloadBtn" class="secondary" type="button">إخفاء الشاشة</button>
+      </div>
+    </div>
+  </section>
   <header class="topbar">
     <div class="brand">
       <div class="brand-mark"><img src="icon.png" alt="TAGADDOD"></div>
