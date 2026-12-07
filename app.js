@@ -4,8 +4,7 @@
 
   const CONFIG = {
     appVersion: "1.0.1",
-    updateCheckUrl: "https://raw.githubusercontent.com/aliragab-coder/delta-reps/main/version.json",
-    apkDownloadUrl: "https://download1585.mediafire.com/wa3qryug1negBGg6xzQ_0ZaBWGoSuFUT7zu2Q8rxQKJ40SpRaE1SVxbBNTm5qFHjDyc_2zl_as7yCsc-ifLLLjTNmFtXu6Wm_IkmYW0d-zgVY1uM6MhE4RKV-IpEGpKJQXzEetM5tr-_R74Y1Zl890xGMqOKTqrRr3Wfv0C0dE95eQUM/uix0ba43m8sboda/________________tagaddod.apk",
+    updateCheckUrl: "./version.json",
     sheetUrl: "https://script.google.com/macros/s/AKfycbyMqCsUjiVPar4v2_rMdQb5tqspYuBTUudBcQQ6iWQbvZuM0LEJvphI7eXw4Lnh7jhwGw/exec",
     xlsxUrl: "https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js",
     sessionKey: "delta_session_token_v5",
@@ -776,20 +775,44 @@
     });
   }
 
-  async function checkForAppUpdate(manual = false) {
-    if (manual) {
-      if (!CONFIG.apkDownloadUrl) {
-        showToast("لم يتم تحديد رابط تحميل الإصدار الجديد.", "warning");
-        return;
-      }
-      const opened = window.open(CONFIG.apkDownloadUrl, "_blank");
-      if (!opened) window.location.href = CONFIG.apkDownloadUrl;
-      return;
+  function compareAppVersions(firstVersion, secondVersion) {
+    const parse = (version) => {
+      const value = String(version || "").trim().replace(/^v/i, "");
+      if (!/^\d+(?:\.\d+)*$/.test(value)) return null;
+      const parts = value.split(".").map(Number);
+      return parts.every(Number.isSafeInteger) ? parts : null;
+    };
+    const first = parse(firstVersion);
+    const second = parse(secondVersion);
+    if (!first || !second) return null;
+    const length = Math.max(first.length, second.length);
+    for (let index = 0; index < length; index += 1) {
+      const difference = (first[index] || 0) - (second[index] || 0);
+      if (difference) return difference > 0 ? 1 : -1;
     }
+    return 0;
+  }
+
+  function getCurrentAppVersion() {
+    const bridge = window.WebToApk;
+    if (bridge && typeof bridge.getAppVersion === "function") {
+      try {
+        const installedVersion = String(bridge.getAppVersion() || "").trim();
+        if (installedVersion) return installedVersion;
+      } catch (error) {
+        console.warn("تعذر قراءة إصدار APK المثبت.", error);
+      }
+    }
+    return CONFIG.appVersion;
+  }
+
+  async function checkForAppUpdate(manual = false) {
     if (!CONFIG.updateCheckUrl) {
+      if (manual) showToast("رابط فحص التحديث غير مُعدّ.", "error");
       return;
     }
     if (!navigator.onLine) {
+      if (manual) showToast("اتصل بالإنترنت لفحص آخر إصدار.", "warning");
       return;
     }
     try {
@@ -800,16 +823,27 @@
       const latestVersion = String(data.version || "").trim();
       const apkUrl = String(data.apkUrl || "").trim();
       const notes = String(data.notes || "").trim();
+      const currentVersion = getCurrentAppVersion();
+      const versionComparison = compareAppVersions(latestVersion, currentVersion);
+      if (versionComparison === null) {
+        throw new Error("رقم الإصدار في ملف التحديثات غير صالح.");
+      }
 
-      if (latestVersion && latestVersion !== CONFIG.appVersion) {
-        const msg = `يتوفر إصدار جديد (${latestVersion}) — الإصدار الحالي (${CONFIG.appVersion})${notes ? `\n\nالتحديثات:\n${notes}` : ""}\n\nهل تريد تحميل النسخة الجديدة الآن؟`;
+      if (versionComparison > 0) {
+        if (!apkUrl) throw new Error("يوجد إصدار أحدث لكن رابط تحميله غير مُعدّ.");
+        const msg = `يتوفر إصدار جديد (${latestVersion}) — الإصدار الحالي (${currentVersion})${notes ? `\n\nالتحديثات:\n${notes}` : ""}\n\nهل تريد تحميل النسخة الجديدة الآن؟`;
         if (confirm(msg) && apkUrl) {
           window.open(apkUrl, "_blank");
         }
       } else if (manual) {
-        showToast(`أنت على أحدث إصدار بالفعل (v${CONFIG.appVersion}).`, "success");
+        const statusMessage = versionComparison === 0
+          ? `أنت على أحدث إصدار بالفعل (v${currentVersion}).`
+          : `نسختك الحالية (v${currentVersion}) أحدث من آخر إصدار معلن (v${latestVersion})، ولا تحتاج إلى تحديث.`;
+        showToast(statusMessage, "success", 6000);
       }
-    } catch (_) {
+    } catch (error) {
+      if (manual) showToast(error.message || "تعذر فحص التحديث الآن.", "error", 7000);
+      else console.warn("تعذر فحص تحديث التطبيق.", error);
     }
   }
 
