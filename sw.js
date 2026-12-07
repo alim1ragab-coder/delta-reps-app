@@ -1,6 +1,14 @@
 const CACHE_PREFIX = "tagaddod-cache-";
-const CACHE_NAME = "tagaddod-cache-settlement-v54";
-const APP_SHELL = ["./", "./index.html", "./styles.css?v=settlement-v9", "./app.js?v=settlement-v13", "./analysis.js?v=share-only-v11", "./manifest.json", "./icon.png", "./icon.svg"];
+const CACHE_NAME = "tagaddod-cache-v55";
+const APP_SHELL = [
+  "./",
+  "./index.html",
+  "./styles.css?v=tagaddod-v1",
+  "./app.js?v=tagaddod-v1",
+  "./analysis.js?v=tagaddod-v1",
+  "./manifest.json",
+  "./icon.png"
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

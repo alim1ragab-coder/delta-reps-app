@@ -1,3 +1,5 @@
+
+
 /**
  * TAGADDOD - Google Apps Script backend
  * Bind this project to the destination Google Spreadsheet before deployment.
@@ -12,6 +14,7 @@ const CONFIG = {
   TRIPS_SHEET: 'Trips',
   EXTRA_DAYS_SHEET: 'ExtraDays',
   SETTLEMENTS_SHEET: 'Settlements',
+  CLIENT_LOCATIONS_SHEET: 'ClientLocations',
   SETTINGS_SHEET: 'Settings'
 };
 
@@ -19,9 +22,21 @@ const ACCOUNT_HEADERS = ['id','name','phone','role','passwordSalt','passwordHash
 const TRIP_HEADERS = ['id','ownerPhone','repName','timestamp','date','place','client','allowance','createdAt','status','reviewedBy','reviewedAt'];
 const EXTRA_HEADERS = ['id','ownerPhone','repName','timestamp','date','reason','proofUrl','createdAt','status','reviewedBy','reviewedAt'];
 const SETTLEMENT_HEADERS = ['id','ownerPhone','repName','date','receivedToday','priorBalance','totalCash','expensesJson','spent','remaining','createdAt'];
+const LOCATION_HEADERS = ['id','clientName','place','mapsUrl','lat','lng','notes','createdByPhone','createdByName','createdAt'];
 const SETTING_HEADERS = ['key','value'];
 
+let REQ_CACHE_ = {};
+
+function resetRequestCache_() {
+  REQ_CACHE_ = {};
+}
+
+function invalidateCache_(key) {
+  if (key) delete REQ_CACHE_[key];
+}
+
 function doGet(e) {
+  resetRequestCache_();
   const p = (e && e.parameter) || {};
   let result;
   try {
@@ -33,6 +48,7 @@ function doGet(e) {
 }
 
 function doPost(e) {
+  resetRequestCache_();
   let request = {};
   try {
     request = JSON.parse((e && e.postData && e.postData.contents) || '{}');
@@ -91,6 +107,7 @@ function handleAction_(request) {
     const status = String(payload.status || '');
     if (status !== 'approved' && status !== 'rejected') throw new Error('حالة المراجعة غير صحيحة.');
     reviewRecord_('extra',payload.id,status,actor);
+    invalidateCache_('extraDays');
     return {ok:true};
   }
   if (action === 'review_records') {
@@ -101,7 +118,9 @@ function handleAction_(request) {
     if (status !== 'approved' && status !== 'rejected') throw new Error('حالة المراجعة غير صحيحة.');
     const ids = Array.isArray(payload.ids) ? payload.ids : [];
     if (!ids.length || ids.length > 5000) throw new Error('حدد سجلات للمراجعة (بحد أقصى 5000 سجل في الطلب الواحد).');
-    return {ok:true,...reviewPendingRecords_(type,ids,status,actor)};
+    const res = reviewPendingRecords_(type,ids,status,actor);
+    invalidateCache_('extraDays');
+    return {ok:true,...res};
   }
 
   switch (action) {
@@ -120,6 +139,7 @@ function handleAction_(request) {
       if (trips.some(t => normalizePhone_(t.ownerPhone) === owner.phone && t.date === date)) throw new Error('تم تسجيل رحلة لهذا المندوب في هذا التاريخ بالفعل.');
       const trip = {id:tripId,ownerPhone:owner.phone,repName:owner.name,timestamp:Utilities.formatDate(new Date(),Session.getScriptTimeZone(),'yyyy-MM-dd HH:mm:ss'),date,place,client,allowance,createdAt:new Date().toISOString(),status:'approved',reviewedBy:'',reviewedAt:''};
       getSheet_(CONFIG.TRIPS_SHEET,TRIP_HEADERS).appendRow(TRIP_HEADERS.map(k => trip[k] === undefined ? '' : trip[k]));
+      invalidateCache_('trips');
       return {ok:true,tripId:trip.id};
     }
     case 'delete_trip': {
@@ -129,6 +149,65 @@ function handleAction_(request) {
       if (index < 1) throw new Error('الرحلة غير موجودة.');
       if (!admin && normalizePhone_(rows[index][1]) !== actor.phone) throw new Error('لا يمكنك حذف رحلة مندوب آخر.');
       sh.deleteRow(index + 1);
+      invalidateCache_('trips');
+      return {ok:true};
+    }
+    case 'add_location': {
+      const clientName = String(payload.clientName || '').trim();
+      const place = String(payload.place || '').trim();
+      const notes = String(payload.notes || '').trim();
+      const rawLat = payload.lat;
+      const rawLng = payload.lng;
+      const hasLat = rawLat !== '' && rawLat !== null && rawLat !== undefined;
+      const hasLng = rawLng !== '' && rawLng !== null && rawLng !== undefined;
+      let lat = '';
+      let lng = '';
+      if (hasLat || hasLng) {
+        lat = Number(rawLat);
+        lng = Number(rawLng);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+          throw new Error('إحداثيات الموقع غير صحيحة.');
+        }
+      }
+      let mapsUrl = String(payload.mapsUrl || '').trim();
+      if (!mapsUrl && lat !== '' && lng !== '') {
+        mapsUrl = 'https://www.google.com/maps?q=' + lat + ',' + lng;
+      }
+      if (!clientName || clientName.length > 150) throw new Error('أدخل اسم العميل بشكل صحيح.');
+      if (place.length > 150 || notes.length > 250) throw new Error('النص المدخل أطول من المسموح.');
+      if (!mapsUrl || !/^https?:\/\//i.test(mapsUrl) || mapsUrl.length > 500) {
+        throw new Error('أدخل رابط خرائط جوجل صحيحًا أو التقط الموقع الحالي (GPS).');
+      }
+      const locId = 'loc_' + safeId_(request.requestId || Utilities.getUuid());
+      const existingLoc = getClientLocations_().find(item => item.id === locId);
+      if (existingLoc) return {ok:true,locationId:existingLoc.id,duplicateRequest:true};
+      const locationRecord = {
+        id:locId,
+        clientName,
+        place,
+        mapsUrl,
+        lat,
+        lng,
+        notes,
+        createdByPhone:actor.phone,
+        createdByName:actor.name,
+        createdAt:new Date().toISOString()
+      };
+      getSheet_(CONFIG.CLIENT_LOCATIONS_SHEET,LOCATION_HEADERS).appendRow(LOCATION_HEADERS.map(k => locationRecord[k] === undefined ? '' : locationRecord[k]));
+      invalidateCache_('clientLocations');
+      return {ok:true,locationId:locationRecord.id};
+    }
+    case 'delete_location': {
+      const sh = getSheet_(CONFIG.CLIENT_LOCATIONS_SHEET,LOCATION_HEADERS);
+      const rows = sh.getDataRange().getValues();
+      const index = rows.findIndex((row,i) => i > 0 && String(row[0]) === String(payload.id));
+      if (index < 1) throw new Error('الموقع غير موجود.');
+      const headers = rows[0].map(v => String(v || '').trim());
+      const phoneCol = headers.indexOf('createdByPhone');
+      const creatorPhone = normalizePhone_(rows[index][phoneCol >= 0 ? phoneCol : 7]);
+      if (!admin && creatorPhone !== actor.phone) throw new Error('لا يمكنك حذف موقع أضافه مندوب آخر.');
+      sh.deleteRow(index + 1);
+      invalidateCache_('clientLocations');
       return {ok:true};
     }
     case 'add_settlement': {
@@ -170,6 +249,7 @@ function handleAction_(request) {
       };
       getSheet_(CONFIG.SETTLEMENTS_SHEET,SETTLEMENT_HEADERS).appendRow(SETTLEMENT_HEADERS.map(key => settlement[key] === undefined ? '' : settlement[key]));
       pruneSettlements_();
+      invalidateCache_('settlements');
       return {ok:true,settlementId:settlement.id};
     }
     case 'add_extra_day': {
@@ -184,6 +264,7 @@ function handleAction_(request) {
       const proofUrl = saveProofImage_(payload.proofData,payload.proofName,payload.proofType);
       const extra = {id:extraId,ownerPhone:owner.phone,repName:owner.name,timestamp:Utilities.formatDate(new Date(),Session.getScriptTimeZone(),'yyyy-MM-dd HH:mm:ss'),date,reason,proofUrl,createdAt:new Date().toISOString(),status:'pending',reviewedBy:'',reviewedAt:''};
       getSheet_(CONFIG.EXTRA_DAYS_SHEET,EXTRA_HEADERS).appendRow(EXTRA_HEADERS.map(k => extra[k] === undefined ? '' : extra[k]));
+      invalidateCache_('extraDays');
       return {ok:true,extraId:extra.id};
     }
     case 'delete_extra_day': {
@@ -193,6 +274,7 @@ function handleAction_(request) {
       if (index < 1) throw new Error('السجل غير موجود.');
       if (!admin && normalizePhone_(rows[index][1]) !== actor.phone) throw new Error('لا يمكنك حذف سجل مندوب آخر.');
       sh.deleteRow(index + 1);
+      invalidateCache_('extraDays');
       return {ok:true};
     }
     case 'add_account': {
@@ -204,6 +286,7 @@ function handleAction_(request) {
       if (findAccountByPhone_(phone)) throw new Error('رقم الهاتف مسجل بالفعل.');
       const account = {id:(role==='admin'?'admin_':'rep_') + Utilities.getUuid(),name,phone,role,passwordSalt:'',passwordHash:'',avatar:'',createdAt:new Date().toISOString()};
       getSheet_(CONFIG.ACCOUNTS_SHEET,ACCOUNT_HEADERS).appendRow(ACCOUNT_HEADERS.map(k => account[k] || ''));
+      invalidateCache_('accounts');
       return {ok:true};
     }
     case 'delete_account': {
@@ -217,6 +300,7 @@ function handleAction_(request) {
       const rows = sh.getDataRange().getValues();
       const index = rows.findIndex((row,i) => i > 0 && normalizePhone_(row[2]) === phone);
       if (index > 0) sh.deleteRow(index + 1);
+      invalidateCache_('accounts');
       return {ok:true};
     }
     case 'reset_password': {
@@ -225,8 +309,11 @@ function handleAction_(request) {
       const target = findAccountByPhone_(phone);
       if (!target) throw new Error('الحساب غير موجود.');
       if (phone === CONFIG.PRIMARY_ADMIN_PHONE && !isPrimaryAdmin_(actor)) throw new Error('لا يمكنك إعادة ضبط كلمة سر المشرف علي رجب.');
+      if (isAdmin_(target) && !isPrimaryAdmin_(actor)) throw new Error('المشرفون الآخرون لا يمكنهم تصفير كلمة سر حساب مشرف.');
       const sh = getSheet_(CONFIG.ACCOUNTS_SHEET,ACCOUNT_HEADERS);
       sh.getRange(target._row,5,1,2).setValues([['','']]);
+      revokeAccountSessions_(target.phone);
+      invalidateCache_('accounts');
       return {ok:true};
     }
     case 'set_allowance': {
@@ -234,6 +321,7 @@ function handleAction_(request) {
       const allowance = Number(payload.allowance);
       if (!Number.isFinite(allowance) || allowance < 0) throw new Error('قيمة البدل غير صحيحة.');
       setSetting_('defaultAllowance',allowance);
+      invalidateCache_('settings');
       return {ok:true};
     }
     case 'update_profile': {
@@ -260,6 +348,7 @@ function handleAction_(request) {
       sh.getRange(account._row,5,1,2).setValues([[salt,hash]]);
       if (avatar) sh.getRange(account._row,7).setValue(avatar);
       if (updatedPhone !== actor.phone) updateSessionPhone_(request.sessionToken,updatedPhone);
+      invalidateCache_('accounts');
       return {ok:true};
     }
     default:
@@ -283,6 +372,7 @@ function login_(payload) {
     salt = Utilities.getUuid() + Utilities.getUuid();
     hash = hashPassword_(newPassword,salt);
     getSheet_(CONFIG.ACCOUNTS_SHEET,ACCOUNT_HEADERS).getRange(account._row,5,1,2).setValues([[salt,hash]]);
+    invalidateCache_('accounts');
   } else if (!verifyPassword_(String(payload.password || ''),salt,hash)) {
     throw new Error('كلمة السر غير صحيحة.');
   }
@@ -298,13 +388,34 @@ function getState_(phone,payload) {
   const page = Math.max(1,Number(payload.tripPage)||1);
   const extraPage = Math.max(1,Number(payload.extraPage)||1);
   const pageSize = 10;
+
   const allTrips = getTrips_();
+  const clientLocations = getClientLocations_()
+    .slice()
+    .sort((a,b) => String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+
+  const placeSet = {};
+  const clientSet = {};
+  for (let i = allTrips.length - 1; i >= 0; i--) {
+    const t = allTrips[i];
+    if (t.place) placeSet[String(t.place).trim()] = true;
+    if (t.client) clientSet[String(t.client).trim()] = true;
+  }
+  for (let i = 0; i < clientLocations.length; i++) {
+    const loc = clientLocations[i];
+    if (loc.place) placeSet[String(loc.place).trim()] = true;
+    if (loc.clientName) clientSet[String(loc.clientName).trim()] = true;
+  }
+  const savedPlaces = Object.keys(placeSet).filter(Boolean).sort((a,b) => a.localeCompare(b,'ar')).slice(0,300);
+  const savedClients = Object.keys(clientSet).filter(Boolean).sort((a,b) => a.localeCompare(b,'ar')).slice(0,300);
+
   let trips = allTrips.filter(t => admin || normalizePhone_(t.ownerPhone) === user.phone);
   trips.sort((a,b) => String(b.date||'').localeCompare(String(a.date||'')) || String(b.timestamp||'').localeCompare(String(a.timestamp||'')));
   let extra = getExtraDays_().filter(t => admin || normalizePhone_(t.ownerPhone) === user.phone);
   extra.sort((a,b) => String(b.date||'').localeCompare(String(a.date||'')) || String(b.timestamp||'').localeCompare(String(a.timestamp||'')));
   const pendingExtraDays = extra.filter(t => t.status === 'pending');
-  const accounts = admin ? getAccounts_() : [user];
+  const allAccounts = getAccounts_();
+  const accounts = admin ? allAccounts : [user];
   const summaryMonth = /^\d{4}-\d{2}$/.test(String(payload.summaryMonth || ''))
     ? String(payload.summaryMonth)
     : Utilities.formatDate(new Date(),Session.getScriptTimeZone(),'yyyy-MM');
@@ -322,11 +433,19 @@ function getState_(phone,payload) {
         allowance:ownTrips.reduce((sum,trip) => sum + Number(trip.allowance || 0),0)
       };
     }) : [];
+  const adminKpis = admin ? {
+    monthTripsCount:monthTrips.length,
+    monthAllowanceTotal:monthTrips.reduce((sum,trip) => sum + Number(trip.allowance || 0),0),
+    activeRepsCount:allAccounts.filter(account => account.role === 'rep').length,
+    locationsCount:clientLocations.length
+  } : null;
+
   pruneSettlements_();
   const settlements = getSettlements_()
     .filter(item => admin || normalizePhone_(item.ownerPhone) === user.phone)
     .sort((a,b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
     .slice(0,10);
+
   return {
     queueVersion:3,
     user:publicAccount_(user),
@@ -336,6 +455,10 @@ function getState_(phone,payload) {
     tripAllowanceTotal:trips.reduce((sum,t) => sum + Number(t.allowance||0),0),
     monthlySummary,
     summaryMonth,
+    adminKpis,
+    savedPlaces,
+    savedClients,
+    clientLocations,
     extraDays:extra.slice((extraPage-1)*pageSize,extraPage*pageSize),
     extraCount:extra.length,
     pendingExtraCount:pendingExtraDays.length,
@@ -346,24 +469,42 @@ function getState_(phone,payload) {
 }
 
 function ensureSheets_() {
+  const scriptCache = CacheService.getScriptCache();
+  if (scriptCache.get('sheets_ready_v2') === '1') return;
+
   const ss = getSpreadsheet_();
   const accounts = getSheet_(CONFIG.ACCOUNTS_SHEET,ACCOUNT_HEADERS);
   const trips = getSheet_(CONFIG.TRIPS_SHEET,TRIP_HEADERS);
   const extraDays = getSheet_(CONFIG.EXTRA_DAYS_SHEET,EXTRA_HEADERS);
-  getSheet_(CONFIG.SETTLEMENTS_SHEET,SETTLEMENT_HEADERS);
+  const settlements = getSheet_(CONFIG.SETTLEMENTS_SHEET,SETTLEMENT_HEADERS);
+  const locations = getSheet_(CONFIG.CLIENT_LOCATIONS_SHEET,LOCATION_HEADERS);
   const settings = getSheet_(CONFIG.SETTINGS_SHEET,SETTING_HEADERS);
+
+  [accounts, trips, extraDays, settlements, locations, settings].forEach(sh => sh.setRightToLeft(true));
+  accounts.getRange('C:C').setNumberFormat('@');
+  trips.getRange('B:B').setNumberFormat('@');
+  extraDays.getRange('B:B').setNumberFormat('@');
+  settlements.getRange('B:B').setNumberFormat('@');
+  locations.getRange('H:H').setNumberFormat('@');
+
   ensureReviewColumns_(trips,TRIP_HEADERS);
   ensureReviewColumns_(extraDays,EXTRA_HEADERS);
   if (accounts.getLastRow() < 2) {
     accounts.appendRow(['admin_primary','علي رجب',CONFIG.PRIMARY_ADMIN_PHONE,'admin','','','',new Date().toISOString()]);
+    invalidateCache_('accounts');
   } else {
     const phones = getAccounts_().map(a => a.phone);
     if (!phones.includes(CONFIG.PRIMARY_ADMIN_PHONE)) {
       accounts.appendRow(['admin_primary','علي رجب',CONFIG.PRIMARY_ADMIN_PHONE,'admin','','','',new Date().toISOString()]);
+      invalidateCache_('accounts');
     }
   }
-  if (settings.getLastRow() < 2) settings.appendRow(['defaultAllowance',CONFIG.DEFAULT_ALLOWANCE]);
+  if (settings.getLastRow() < 2) {
+    settings.appendRow(['defaultAllowance',CONFIG.DEFAULT_ALLOWANCE]);
+    invalidateCache_('settings');
+  }
   migrateJourneysSheet_(ss,trips);
+  scriptCache.put('sheets_ready_v2', '1', 21600);
 }
 
 function ensureReviewColumns_(sheet,headers) {
@@ -484,31 +625,37 @@ function migrateJourneysSheet_(ss,trips) {
 }
 
 function getSpreadsheet_() {
-  if (CONFIG.SPREADSHEET_ID) return SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (REQ_CACHE_.ss) return REQ_CACHE_.ss;
+  const ss = CONFIG.SPREADSHEET_ID ? SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID) : SpreadsheetApp.getActiveSpreadsheet();
   if (!ss) throw new Error('اربط Apps Script بملف Google Sheets أو ضع SPREADSHEET_ID.');
+  REQ_CACHE_.ss = ss;
   return ss;
 }
 
 function getSheet_(name,headers) {
   const ss = getSpreadsheet_();
   let sh = ss.getSheetByName(name);
-  if (!sh) sh = ss.insertSheet(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.setRightToLeft(true);
+  }
   if (sh.getLastRow() === 0) {
     sh.getRange(1,1,1,headers.length).setValues([headers]);
     sh.setFrozenRows(1);
     sh.getRange(1,1,1,headers.length).setFontWeight('bold').setBackground('#991b1b').setFontColor('#ffffff');
+    sh.setRightToLeft(true);
+    if (name === CONFIG.ACCOUNTS_SHEET) sh.getRange('C:C').setNumberFormat('@');
+    if (name === CONFIG.TRIPS_SHEET || name === CONFIG.EXTRA_DAYS_SHEET || name === CONFIG.SETTLEMENTS_SHEET) sh.getRange('B:B').setNumberFormat('@');
+    if (name === CONFIG.CLIENT_LOCATIONS_SHEET) sh.getRange('H:H').setNumberFormat('@');
   }
-  sh.setRightToLeft(true);
-  if (name === CONFIG.ACCOUNTS_SHEET) sh.getRange('C:C').setNumberFormat('@');
-  if (name === CONFIG.TRIPS_SHEET || name === CONFIG.EXTRA_DAYS_SHEET) sh.getRange('B:B').setNumberFormat('@');
-  if (name === CONFIG.SETTLEMENTS_SHEET) sh.getRange('B:B').setNumberFormat('@');
   return sh;
 }
 
 function getAccounts_() {
+  if (REQ_CACHE_.accounts) return REQ_CACHE_.accounts;
   const sh = getSheet_(CONFIG.ACCOUNTS_SHEET,ACCOUNT_HEADERS);
-  return sh.getDataRange().getValues().slice(1).filter(row => row[2]).map((row,i) => accountFromRow_(row,i+2));
+  REQ_CACHE_.accounts = sh.getDataRange().getValues().slice(1).filter(row => row[2]).map((row,i) => accountFromRow_(row,i+2));
+  return REQ_CACHE_.accounts;
 }
 
 function accountFromRow_(row,rowNumber) {
@@ -520,31 +667,63 @@ function findAccountByPhone_(phone) {
 }
 
 function getTrips_() {
+  if (REQ_CACHE_.trips) return REQ_CACHE_.trips;
   const sh = getSheet_(CONFIG.TRIPS_SHEET,TRIP_HEADERS);
   const values = sh.getDataRange().getValues();
   const headers = values[0].map(value => String(value||'').trim());
   const column = name => headers.indexOf(name);
-  return values.slice(1).filter(row => row[0]).map(row => ({
-    id:String(row[0]),ownerPhone:normalizePhone_(row[1]),repName:String(row[2]||''),timestamp:String(row[3]||''),date:formatDate_(row[4]),place:String(row[5]||''),client:String(row[6]||''),allowance:Number(row[7])||0,createdAt:String(row[8]||''),status:normalizeReviewStatus_(row[column('status')]),reviewedBy:String(row[column('reviewedBy')]||''),reviewedAt:String(row[column('reviewedAt')]||'')
+  const statusCol = column('status');
+  const reviewedByCol = column('reviewedBy');
+  const reviewedAtCol = column('reviewedAt');
+  REQ_CACHE_.trips = values.slice(1).filter(row => row[0]).map(row => ({
+    id:String(row[0]),ownerPhone:normalizePhone_(row[1]),repName:String(row[2]||''),timestamp:String(row[3]||''),date:formatDate_(row[4]),place:String(row[5]||''),client:String(row[6]||''),allowance:Number(row[7])||0,createdAt:String(row[8]||''),status:normalizeReviewStatus_(row[statusCol]),reviewedBy:String(row[reviewedByCol]||''),reviewedAt:String(row[reviewedAtCol]||'')
   }));
+  return REQ_CACHE_.trips;
 }
 
 function getExtraDays_() {
+  if (REQ_CACHE_.extraDays) return REQ_CACHE_.extraDays;
   const sh = getSheet_(CONFIG.EXTRA_DAYS_SHEET,EXTRA_HEADERS);
   const values = sh.getDataRange().getValues();
   const headers = values[0].map(value => String(value||'').trim());
   const column = name => headers.indexOf(name);
-  return values.slice(1).filter(row => row[0]).map(row => ({
-    id:String(row[0]),ownerPhone:normalizePhone_(row[1]),repName:String(row[2]||''),timestamp:String(row[3]||''),date:formatDate_(row[4]),reason:String(row[5]||''),proofUrl:String(row[6]||''),createdAt:String(row[7]||''),status:normalizeReviewStatus_(row[column('status')]),reviewedBy:String(row[column('reviewedBy')]||''),reviewedAt:String(row[column('reviewedAt')]||'')
+  const statusCol = column('status');
+  const reviewedByCol = column('reviewedBy');
+  const reviewedAtCol = column('reviewedAt');
+  REQ_CACHE_.extraDays = values.slice(1).filter(row => row[0]).map(row => ({
+    id:String(row[0]),ownerPhone:normalizePhone_(row[1]),repName:String(row[2]||''),timestamp:String(row[3]||''),date:formatDate_(row[4]),reason:String(row[5]||''),proofUrl:String(row[6]||''),createdAt:String(row[7]||''),status:normalizeReviewStatus_(row[statusCol]),reviewedBy:String(row[reviewedByCol]||''),reviewedAt:String(row[reviewedAtCol]||'')
   }));
+  return REQ_CACHE_.extraDays;
+}
+
+function getClientLocations_() {
+  if (REQ_CACHE_.clientLocations) return REQ_CACHE_.clientLocations;
+  const sh = getSheet_(CONFIG.CLIENT_LOCATIONS_SHEET,LOCATION_HEADERS);
+  const values = sh.getDataRange().getValues();
+  const headers = values[0].map(value => String(value||'').trim());
+  const col = name => headers.indexOf(name);
+  REQ_CACHE_.clientLocations = values.slice(1).filter(row => row[0]).map(row => ({
+    id:String(row[col('id')] || ''),
+    clientName:String(row[col('clientName')] || ''),
+    place:String(row[col('place')] || ''),
+    mapsUrl:String(row[col('mapsUrl')] || ''),
+    lat:row[col('lat')] === '' ? '' : Number(row[col('lat')]),
+    lng:row[col('lng')] === '' ? '' : Number(row[col('lng')]),
+    notes:String(row[col('notes')] || ''),
+    createdByPhone:normalizePhone_(row[col('createdByPhone')]),
+    createdByName:String(row[col('createdByName')] || ''),
+    createdAt:String(row[col('createdAt')] || '')
+  }));
+  return REQ_CACHE_.clientLocations;
 }
 
 function getSettlements_() {
+  if (REQ_CACHE_.settlements) return REQ_CACHE_.settlements;
   const sh = getSheet_(CONFIG.SETTLEMENTS_SHEET,SETTLEMENT_HEADERS);
   const values = sh.getDataRange().getValues();
   const headers = values[0].map(value => String(value||'').trim());
   const column = name => headers.indexOf(name);
-  return values.slice(1).filter(row => row[0]).map(row => {
+  REQ_CACHE_.settlements = values.slice(1).filter(row => row[0]).map(row => {
     let expenses;
     try {
       expenses = JSON.parse(String(row[column('expensesJson')] || '[]'));
@@ -566,6 +745,7 @@ function getSettlements_() {
       createdAt:String(row[column('createdAt')] || '')
     };
   });
+  return REQ_CACHE_.settlements;
 }
 
 function pruneSettlements_() {
@@ -650,16 +830,35 @@ function updateSessionPhone_(token,phone) {
   data.phone = normalizePhone_(phone);
   props.setProperty(session.key,JSON.stringify(data));
 }
+function revokeAccountSessions_(phone) {
+  const normalizedPhone = normalizePhone_(phone);
+  const props = PropertiesService.getScriptProperties();
+  const properties = props.getProperties();
+  Object.keys(properties).forEach(key => {
+    if (key.indexOf('SESSION_') !== 0) return;
+    try {
+      const session = JSON.parse(properties[key]);
+      if (normalizePhone_(session.phone) === normalizedPhone) props.deleteProperty(key);
+    } catch (_) {}
+  });
+}
 function getSetting_(key,fallback) {
-  const sh = getSheet_(CONFIG.SETTINGS_SHEET,SETTING_HEADERS);
-  const row = sh.getDataRange().getValues().find((item,i) => i > 0 && String(item[0]) === key);
-  return row ? row[1] : fallback;
+  if (!REQ_CACHE_.settings) {
+    const sh = getSheet_(CONFIG.SETTINGS_SHEET,SETTING_HEADERS);
+    const map = {};
+    sh.getDataRange().getValues().slice(1).forEach(item => {
+      if (item[0]) map[String(item[0])] = item[1];
+    });
+    REQ_CACHE_.settings = map;
+  }
+  return Object.prototype.hasOwnProperty.call(REQ_CACHE_.settings, key) ? REQ_CACHE_.settings[key] : fallback;
 }
 function setSetting_(key,value) {
   const sh = getSheet_(CONFIG.SETTINGS_SHEET,SETTING_HEADERS);
   const values = sh.getDataRange().getValues();
   const index = values.findIndex((row,i) => i > 0 && String(row[0]) === key);
   if (index > 0) sh.getRange(index+1,2).setValue(value); else sh.appendRow([key,value]);
+  invalidateCache_('settings');
 }
 function writeCachedResult_(requestId,result) {
   const cache = CacheService.getScriptCache();
@@ -693,3 +892,4 @@ function output_(data,callback) {
   if (callback && /^__delta_cb_[A-Za-z0-9_]+$/.test(callback)) return ContentService.createTextOutput(callback+'('+json+');').setMimeType(ContentService.MimeType.JAVASCRIPT);
   return ContentService.createTextOutput(json).setMimeType(ContentService.MimeType.JSON);
 }
+

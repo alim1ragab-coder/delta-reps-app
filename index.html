@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#6b102e">
-  <meta name="description" content="إدارة حركة TAGADDOD والرحلات وبدل السفر وأيام العمل الإضافية وتحليل عينات الزيت">
+  <meta name="description" content="إدارة حركة TAGADDOD والرحلات وبدل السفر وأيام العمل الإضافية وتحليل عينات الزيت ومواقع العملاء">
   <title>مشغلي الحركة | TAGADDOD</title>
   <link rel="icon" href="icon.png" type="image/png">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="styles.css?v=settlement-v9">
+  <link rel="stylesheet" href="styles.css?v=tagaddod-v1">
 </head>
 <body>
   <div id="appSplash" class="app-splash" role="dialog" aria-label="شاشة بدء التطبيق">
@@ -19,7 +19,7 @@
   </div>
   <header class="topbar">
     <div class="brand">
-      <div class="brand-mark" aria-hidden="true">T</div>
+      <div class="brand-mark"><img src="icon.png" alt="TAGADDOD"></div>
       <div><h1>مشغلي الحركة</h1><small>TAGADDOD · BY.ALI RAGAB</small></div>
     </div>
     <div class="header-actions">
@@ -54,6 +54,9 @@
     <span class="floating-sync-message"></span>
     <button id="retryFloatingSyncBtn" class="secondary floating-sync-retry hidden" type="button">إعادة المحاولة</button>
   </div>
+
+  <datalist id="savedPlacesList"></datalist>
+  <datalist id="savedClientsList"></datalist>
 
   <main>
     <section id="authSection" class="panel auth-panel hidden">
@@ -100,7 +103,7 @@
       <section id="guestLoginPrompt" class="panel guest-login-prompt hidden">
         <div>
           <h2>أهلًا بك في مشغلي الحركة</h2>
-          <p class="muted">سجّل دخولك للوصول إلى الرحلات وسجل الأيام الإضافية.</p>
+          <p class="muted">سجّل دخولك للوصول إلى الرحلات وسجل الأيام الإضافية ومواقع العملاء.</p>
         </div>
         <button id="guestLoginBtn" class="primary" type="button">تسجيل الدخول</button>
       </section>
@@ -110,7 +113,11 @@
         <button class="tab-btn" data-tab="analysisTab" type="button">تحليل العينات</button>
         <button class="tab-btn" data-tab="newTripTab" type="button">تسجيل بدل السفر</button>
         <button class="tab-btn" data-tab="extraDayTab" type="button">تسجيل يوم عمل إضافي</button>
-        <button class="tab-btn" data-tab="recordsTab" type="button">السجلات</button>
+        <button class="tab-btn" data-tab="locationsTab" type="button">مواقع العملاء</button>
+        <button class="tab-btn" data-tab="recordsTab" type="button">
+          السجلات
+          <span id="recordsTabBadge" class="nav-badge hidden" aria-label="طلبات بانتظار المراجعة">0</span>
+        </button>
         <button class="tab-btn" data-tab="settlementTab" type="button">تسوية العهدة</button>
         <button class="tab-btn admin-only hidden" data-tab="adminTab" type="button">إدارة النظام</button>
       </nav>
@@ -152,6 +159,16 @@
               <span class="home-tile-cta">▶ دخول القسم</span>
             </button>
 
+            <button class="home-tile" type="button" data-open-tab="locationsTab">
+              <div class="home-tile-top">
+                <span class="home-tile-icon" aria-hidden="true">📍</span>
+                <span class="home-tile-pill">خرائط</span>
+              </div>
+              <strong class="home-tile-title">مواقع العملاء</strong>
+              <span class="home-tile-desc">حفظ واستعراض مواقع GPS العملاء لتسهيل وصول أي مندوب</span>
+              <span class="home-tile-cta">▶ دخول القسم</span>
+            </button>
+
             <button class="home-tile" type="button" data-open-tab="settlementTab">
               <div class="home-tile-top">
                 <span class="home-tile-icon" aria-hidden="true">💼</span>
@@ -163,6 +180,7 @@
             </button>
 
             <button class="home-tile" type="button" data-open-tab="recordsTab">
+              <span id="recordsHomeBadge" class="tile-alert-badge hidden" aria-label="أيام إضافية بانتظار المراجعة">0</span>
               <div class="home-tile-top">
                 <span class="home-tile-icon" aria-hidden="true">📋</span>
                 <span class="home-tile-pill">سجلات</span>
@@ -178,7 +196,7 @@
                 <span class="home-tile-pill">مشرف</span>
               </div>
               <strong class="home-tile-title">إدارة النظام</strong>
-              <span class="home-tile-desc">إدارة الحسابات وقيمة بدل السفر الافتراضي والمزامنة</span>
+              <span class="home-tile-desc">إحصائيات المشرف وإدارة الحسابات وقيمة بدل السفر والمزامنة</span>
               <span class="home-tile-cta">▶ دخول الإدارة</span>
             </button>
           </div>
@@ -202,7 +220,6 @@
             </label>
           </form>
 
-          <!-- الصف الأول: مربعان وتحتهما مربعان للأوزان -->
           <div class="lab-group-box">
             <div class="lab-weights-grid">
               <label class="lab-box-card">
@@ -224,11 +241,12 @@
             </div>
           </div>
 
+          <div id="labValidationError" class="notice error lab-validation-error hidden" role="alert"></div>
+
           <div class="lab-calculate-wrap">
             <button id="calculateLabBtn" type="button" class="lab-button lab-button-calculate">احسب التحليل</button>
           </div>
 
-          <!-- الصف الثاني: 3 مربعات جنب بعض للنسب -->
           <div class="lab-group-box">
             <div class="analysis-results">
               <div class="lab-metric-box">
@@ -246,7 +264,6 @@
             </div>
           </div>
 
-          <!-- الصف الثالث: الخصم بالطن في المنتصف -->
           <div class="analysis-deduction-wrap">
             <div class="analysis-deduction-box">
               <span>الخصم بالطن (كجم/طن)</span>
@@ -273,12 +290,16 @@
           <form id="tripForm" class="form-grid">
             <label>تاريخ الرحلة<input id="tripDate" type="date" required></label>
             <label>المندوب<select id="tripRepSelect" required></select></label>
-            <label>المكان / المحافظة<input id="tripPlace" type="text" required placeholder="المكان أو المحافظة"></label>
-            <label>اسم العميل<input id="tripClient" type="text" required></label>
+            <label>المكان / المحافظة<input id="tripPlace" type="text" list="savedPlacesList" required placeholder="اختر أو اكتب المكان أو المحافظة"></label>
+            <label>اسم العميل<input id="tripClient" type="text" list="savedClientsList" required placeholder="اختر أو اكتب اسم العميل"></label>
             <label>بدل السفر (جنيه - ثابت)<input id="tripAllowance" type="number" min="0" step="0.01" readonly required title="يتم تحديد قيمة البدل من حساب المشرف فقط"></label>
             <button type="submit" class="primary">حفظ بدل السفر</button>
           </form>
-          <p class="muted">لو الإنترنت فاصل، تتحفظ الرحلة مؤقتًا على الجهاز وتُرسل تلقائيًا عند عودة الاتصال.</p>
+          <div id="tripClientLocationHint" class="notice success hidden">
+            <span>📍 يوجد موقع محفوظ لهذا العميل: </span>
+            <a id="tripClientLocationLink" class="proof-link" href="#" target="_blank" rel="noopener noreferrer">فتح الموقع على الخريطة</a>
+          </div>
+          <p class="muted">تظهر اقتراحات المناطق والعملاء المسجلين بواسطة زملائك تلقائيًا. لو الإنترنت فاصل، تتحفظ الرحلة مؤقتًا على الجهاز وتُرسل تلقائيًا عند عودة الاتصال.</p>
         </div>
       </section>
 
@@ -296,6 +317,59 @@
             <button type="submit" class="primary">حفظ اليوم الإضافي</button>
           </form>
           <p class="muted">إرفاق صورة إثبات. لو الإنترنت فاصل، يتحفظ الطلب مؤقتًا على الجهاز ويرتفع عند عودة الاتصال.</p>
+        </div>
+      </section>
+
+      <section id="locationsTab" class="tab-panel">
+        <div class="section-back-bar">
+          <button class="secondary back-to-home-btn" type="button">← القائمة الرئيسية</button>
+        </div>
+        <div class="panel">
+          <h2>حفظ موقع عميل جديد</h2>
+          <p class="muted">احفظ موقع العميل عبر GPS أثناء تواجدك عنده أو بلصق رابط Google Maps ليظهر لأي مندوب جديد.</p>
+          <form id="locationForm" class="form-grid">
+            <label>اسم العميل<input id="locClientName" type="text" list="savedClientsList" maxlength="150" required placeholder="اسم العميل أو المصنع"></label>
+            <label>المنطقة / المحافظة<input id="locPlace" type="text" list="savedPlacesList" maxlength="150" placeholder="مثال: طنطا / كفر الشيخ"></label>
+            <label>رابط خرائط جوجل (Google Maps)
+              <input id="locMapsUrl" type="url" dir="ltr" placeholder="https://maps.google.com/?q=...">
+            </label>
+            <label>ملاحظات الوصول (اختياري)
+              <input id="locNotes" type="text" maxlength="250" placeholder="مثال: بجوار كوبري ... / الدور الأرضي">
+            </label>
+            <input id="locLat" type="hidden">
+            <input id="locLng" type="hidden">
+            <div class="actions-row location-actions-row">
+              <button id="captureGpsBtn" class="secondary" type="button">📍 تحديد موقعي الحالي (GPS)</button>
+              <button id="saveLocationBtn" class="primary" type="submit">حفظ موقع العميل</button>
+            </div>
+          </form>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>دليل مواقع العملاء المحفوظة</h2>
+            <button id="syncLocationsNowBtn" class="secondary" type="button">تحديث المواقع</button>
+          </div>
+          <div class="filters">
+            <label class="search-label">بحث في المواقع
+              <input id="locationSearchInput" type="search" placeholder="ابحث باسم العميل أو المنطقة أو الملاحظات">
+            </label>
+          </div>
+          <p id="locationsSummary" class="summary-text">المواقع المحفوظة</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>العميل</th>
+                  <th>المنطقة</th>
+                  <th>ملاحظات</th>
+                  <th>أضيف بواسطة</th>
+                  <th>الموقع</th>
+                  <th>إجراء</th>
+                </tr>
+              </thead>
+              <tbody id="locationsBody"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 
@@ -325,6 +399,7 @@
                 <span class="home-tile-cta">▶ فتح السجل</span>
               </button>
               <button class="home-tile" type="button" data-records-view="extra">
+                <span id="extraRecordsBadge" class="tile-alert-badge hidden" aria-label="أيام إضافية بانتظار المراجعة">0</span>
                 <div class="home-tile-top">
                   <span class="home-tile-icon" aria-hidden="true">➕</span>
                   <span class="home-tile-pill">الأيام الإضافية</span>
@@ -469,6 +544,28 @@
           <button class="secondary back-to-home-btn" type="button">← القائمة الرئيسية</button>
         </div>
         <div class="panel">
+          <h2>مؤشرات الأداء السريعة</h2>
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <span>رحلات الشهر</span>
+              <strong id="kpiMonthTrips">0</strong>
+            </div>
+            <div class="kpi-card">
+              <span>إجمالي بدلات الشهر</span>
+              <strong id="kpiMonthAllowance">0.00 ج.م</strong>
+            </div>
+            <div class="kpi-card kpi-card-alert">
+              <span>أيام إضافية للمراجعة</span>
+              <strong id="kpiPendingExtra">0</strong>
+              <button id="kpiReviewExtraBtn" class="btn btn-secondary btn-sm" type="button">مراجعة الآن</button>
+            </div>
+            <div class="kpi-card">
+              <span>مواقع العملاء المحفوظة</span>
+              <strong id="kpiLocationsCount">0</strong>
+            </div>
+          </div>
+        </div>
+        <div class="panel">
           <h2>بدل السفر الافتراضي</h2>
           <div class="inline-form"><label>قيمة البدل (جنيه)<input id="defaultAllowanceInput" type="number" min="0" step="0.01"></label><button id="saveAllowanceBtn" class="primary" type="button">حفظ البدل</button></div>
         </div>
@@ -495,8 +592,8 @@
   </main>
 
   <footer>Designed &amp; Structured by ALI RAGAB - TAGADDOD</footer>
-  <script defer src="analysis.js?v=share-only-v11"></script>
-  <script defer src="app.js?v=settlement-v13"></script>
+  <script defer src="analysis.js?v=tagaddod-v1"></script>
+  <script defer src="app.js?v=tagaddod-v1"></script>
   <script>
     (function () {
       const splash = document.getElementById("appSplash");

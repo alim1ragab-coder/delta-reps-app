@@ -30,7 +30,63 @@
     return Number.isFinite(v) ? v : 0;
   };
 
+  const rawText = (id) => String($(id)?.value || "").trim();
   const cleanFloat = (v) => Math.round((Number(v || 0) + Number.EPSILON) * 1e9) / 1e9;
+
+  function showLabValidation(message) {
+    const box = $("labValidationError");
+    if (!box) return;
+    if (!message) {
+      box.textContent = "";
+      box.classList.add("hidden");
+      return;
+    }
+    box.textContent = message;
+    box.classList.remove("hidden");
+  }
+
+  function validateLabInputs() {
+    const acidsRaw = rawText("labAcids");
+    const emptyRaw = rawText("labEmptyWeight");
+    const beforeRaw = rawText("labBeforeBoil");
+    const afterRaw = rawText("labAfterBoil");
+    const sedimentRaw = rawText("labSedimentWeight");
+
+    const acids = num("labAcids");
+    const emptyWeight = num("labEmptyWeight");
+    const beforeBoil = num("labBeforeBoil");
+    const afterBoil = num("labAfterBoil");
+    const sedimentWeight = num("labSedimentWeight");
+
+    if ([acids, emptyWeight, beforeBoil, afterBoil, sedimentWeight].some((v) => v < 0)) {
+      return "لا يمكن إدخال قيم سالبة في الأوزان أو الأحماض.";
+    }
+    if (acidsRaw && acids > 100) {
+      return "نسبة الأحماض غير منطقية (يجب أن تكون بين 0% و 100%).";
+    }
+    if (!emptyRaw || !beforeRaw) {
+      return "من فضلك أدخل وزن البيكر فارغ ووزن البيكر مليان أولًا.";
+    }
+    if (beforeBoil <= emptyWeight) {
+      return "خطأ في الأوزان: وزن البيكر مليان يجب أن يكون أكبر من وزن البيكر فارغ.";
+    }
+    if (afterRaw && afterBoil > beforeBoil) {
+      return "خطأ في الأوزان: وزن البيكر بعد الغليان لا يمكن أن يكون أكبر من وزنه قبل الغليان.";
+    }
+    if (afterRaw && afterBoil < emptyWeight) {
+      return "خطأ في الأوزان: وزن البيكر بعد الغليان أقل من وزن البيكر فارغ.";
+    }
+    if (sedimentRaw && sedimentWeight < emptyWeight) {
+      return "خطأ في الأوزان: وزن الرواسب في البيكر أقل من وزن البيكر فارغ.";
+    }
+    if (sedimentRaw && sedimentWeight > beforeBoil) {
+      return "خطأ في الأوزان: وزن الرواسب في البيكر أكبر من وزن البيكر مليان.";
+    }
+    if (sedimentRaw && afterRaw && sedimentWeight > afterBoil) {
+      return "خطأ في الأوزان: وزن الرواسب في البيكر أكبر من وزن البيكر بعد الغليان.";
+    }
+    return "";
+  }
 
   function computeAnalysis() {
     const clientName = ($("labClientName")?.value || "").trim() || "عميل بدون اسم";
@@ -86,6 +142,7 @@
       if ($(id)) $(id).value = "";
     });
     hasCalculated = false;
+    showLabValidation("");
     updateDisplay();
     window.showAppToast?.("تم تفريغ حقول التحليل.", "success");
   }
@@ -106,6 +163,14 @@
   }
 
   async function shareAnalysisImage() {
+    const validationError = validateLabInputs();
+    if (validationError) {
+      hasCalculated = false;
+      updateDisplay();
+      showLabValidation(validationError);
+      window.showAppToast?.(validationError, "error", 5000);
+      return;
+    }
     if (!hasCalculated) {
       window.showAppToast?.("اضغط احسب التحليل أولًا قبل المشاركة.", "warning");
       return;
@@ -116,7 +181,6 @@
     const hour = sharedAt.getHours();
     const sharedTime = `${hour % 12 || 12}:${String(sharedAt.getMinutes()).padStart(2, "0")} ${hour >= 12 ? "م" : "ص"}`;
 
-    // أبعاد عرضية (نسخة كمبيوتر)
     const canvas = document.createElement("canvas");
     canvas.width = 1600;
     canvas.height = 1045;
@@ -126,11 +190,9 @@
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
-    // خلفية رصاصي ناعم
     ctx.fillStyle = "#e5e7eb";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // إطار رئيسي أبيض بحافة نبيتي
     ctx.fillStyle = "#ffffff";
     drawRoundedRect(ctx, 16, 16, canvas.width - 32, canvas.height - 32, 32);
     ctx.fill();
@@ -138,27 +200,23 @@
     ctx.strokeStyle = "#881337";
     ctx.stroke();
 
-    // العنوان الرئيسي (تحليل عينة) - لون رصاصي داكن
     const hasClient = (($("labClientName")?.value || "").trim().length > 0);
     ctx.fillStyle = "#1f2937";
     ctx.font = "800 56px 'Segoe UI', Tahoma, sans-serif";
     ctx.fillText("تحليل عينة", canvas.width / 2, 76);
 
-    // اسم العميل - بلون مميز (نبيتي)
     if (hasClient) {
       ctx.fillStyle = "#881337";
       ctx.font = "900 50px 'Segoe UI', Tahoma, sans-serif";
       ctx.fillText(`(${res.clientName})`, canvas.width / 2, 138);
     }
 
-    // سطر البيانات (المندوب | التاريخ | الوقت)
     const repName = String(window.getActiveUserName?.() || "").trim();
     ctx.fillStyle = "#6b7280";
     ctx.font = "600 30px 'Segoe UI', Tahoma, sans-serif";
     const shareDetails = `${repName ? `المندوب: ${repName}  |  ` : ""}التاريخ: ${sharedDate}  |  الوقت: ${sharedTime}`;
     ctx.fillText(shareDetails, canvas.width / 2, hasClient ? 196 : 165);
 
-    // خط فاصل رصاصي
     const dividerY = hasClient ? 234 : 210;
     ctx.strokeStyle = "#d1d5db";
     ctx.lineWidth = 2;
@@ -167,7 +225,6 @@
     ctx.lineTo(canvas.width - 140, dividerY);
     ctx.stroke();
 
-    // ====== مجموعة الأوزان ======
     const wGroupX = 60;
     const wGroupY = dividerY + 26;
     const wGroupW = canvas.width - 120;
@@ -211,7 +268,6 @@
       ctx.fillText(item.val, cardX + wCardW / 2, cardY + 115);
     });
 
-    // ====== مجموعة النسب ======
     const rGroupX = 60;
     const rGroupY = wGroupY + wGroupH + 22;
     const rGroupW = canvas.width - 120;
@@ -254,7 +310,6 @@
       ctx.fillText(item.val, cardX + rCardW / 2, cardY + 125);
     });
 
-    // ====== مربع الخصم ======
     const dedW = 540;
     const dedH = 148;
     const dedX = (canvas.width - dedW) / 2;
@@ -275,14 +330,12 @@
     ctx.font = "900 62px 'Segoe UI', Tahoma, sans-serif";
     ctx.fillText(String(res.deductionPerTon), canvas.width / 2, dedY + 106);
 
-    // ====== التوقيع السفلي المنسق ======
     const footerY = dedY + dedH + 42;
     ctx.direction = "ltr";
     ctx.fillStyle = "#6b7280";
     ctx.font = "700 22px 'Segoe UI', Tahoma, sans-serif";
     ctx.fillText("Structured by ALI M. RAGAB  •  TAGADDOD", canvas.width / 2, footerY);
 
-    // توليد الصورة والمشاركة
     const dataUrl = canvas.toDataURL("image/png");
     try {
       const blob = await (await fetch(dataUrl)).blob();
@@ -305,7 +358,22 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => {
+    ["labAcids", "labEmptyWeight", "labBeforeBoil", "labAfterBoil", "labSedimentWeight"].forEach((id) => {
+      $(id)?.addEventListener("input", () => {
+        showLabValidation("");
+      });
+    });
+
     $("calculateLabBtn")?.addEventListener("click", (event) => {
+      const validationError = validateLabInputs();
+      if (validationError) {
+        hasCalculated = false;
+        updateDisplay();
+        showLabValidation(validationError);
+        window.showAppToast?.(validationError, "error", 5000);
+        return;
+      }
+      showLabValidation("");
       hasCalculated = true;
       updateDisplay();
       withAnalysisButtonProgress(event.currentTarget, "تم حساب التحليل", () => {

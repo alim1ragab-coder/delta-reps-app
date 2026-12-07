@@ -5,7 +5,7 @@
   const CONFIG = {
     appVersion: "1.0.0",
     updateCheckUrl: "https://raw.githubusercontent.com/aliragab-coder/delta-reps/main/version.json",
-    sheetUrl: "https://script.google.com/macros/s/AKfycbztDoTUw2zJshF0m46fSnsAH4z8DMunZS1liZktxCzdKgLp5uaF2m9X40L9desEYML_Ig/exec",
+    sheetUrl: "https://script.google.com/macros/s/AKfycbyMqCsUjiVPar4v2_rMdQb5tqspYuBTUudBcQQ6iWQbvZuM0LEJvphI7eXw4Lnh7jhwGw/exec",
     xlsxUrl: "https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js",
     sessionKey: "delta_session_token_v5",
     cacheKey: "delta_state_cache_v5",
@@ -14,7 +14,26 @@
   };
 
   const $ = (id) => document.getElementById(id);
-  let state = { user: null, accounts: [], trips: [], extraDays: [], settlements: [], monthlySummary: [], summaryMonth: "", tripCount: 0, tripAllowanceTotal: 0, extraCount: 0, pendingExtraCount: 0, pendingExtraIds: [], queueVersion: 0, allowance: 50 };
+  let state = {
+    user: null,
+    accounts: [],
+    trips: [],
+    extraDays: [],
+    settlements: [],
+    monthlySummary: [],
+    summaryMonth: "",
+    adminKpis: null,
+    savedPlaces: [],
+    savedClients: [],
+    clientLocations: [],
+    tripCount: 0,
+    tripAllowanceTotal: 0,
+    extraCount: 0,
+    pendingExtraCount: 0,
+    pendingExtraIds: [],
+    queueVersion: 0,
+    allowance: 50
+  };
   let currentPage = 1;
   let extraCurrentPage = 1;
   let loginBusy = false;
@@ -24,7 +43,6 @@
   let toastTimer = null;
   let actionProgressSequence = 0;
   const activeActionProgress = [];
-  let appLoadingDepth = 0;
   let mutationQueue = [];
   let queueSyncBusy = false;
   let activeQueueRequestId = "";
@@ -148,11 +166,6 @@
     });
   }
 
-  function setAppLoading(enabled) {
-    appLoadingDepth = Math.max(0, appLoadingDepth + (enabled ? 1 : -1));
-    document.body?.classList.toggle("app-loading", appLoadingDepth > 0);
-  }
-
   function setStatus(message, kind = "info") {
     const el = $("syncStatus");
     if (el) {
@@ -190,7 +203,6 @@
 
     const syncStatus = $("recordsSyncStatus");
     if (syncStatus) {
-      const isLoading = Boolean(customMessage?.includes("جاري"));
       const hasCachedData = Boolean(localStorage.getItem(CONFIG.cacheKey));
       syncStatus.className = `records-sync-banner ${success ? "success" : isLoading ? "loading" : "error"}`;
       syncStatus.replaceChildren();
@@ -288,7 +300,7 @@
     const requestId = (stableRequestId || crypto.randomUUID?.() || `req_${Date.now()}_${Math.random().toString(36).slice(2)}`).replace(/[^a-zA-Z0-9_-]/g, "");
     const body = { requestId, action, payload, sessionToken: sessionToken() };
     const controller = new AbortController();
-    const sendTimer = setTimeout(() => controller.abort(), 18000);
+    const sendTimer = setTimeout(() => controller.abort(), 22000);
     try {
       await fetch(CONFIG.sheetUrl, {
         method: "POST",
@@ -303,9 +315,10 @@
     } finally {
       clearTimeout(sendTimer);
     }
-    for (let attempt = 0; attempt < 20; attempt += 1) {
+
+    for (let attempt = 0; attempt < 26; attempt += 1) {
       if (!navigator.onLine) throw new Error("انقطع الإنترنت قبل تأكيد التسجيل. راجع سجل الرحلات قبل إعادة المحاولة.");
-      const result = await apiGet({ action: "result", requestId }, 5000);
+      const result = await apiGet({ action: "result", requestId }, 6000);
       if (result && result.pending !== true) {
         if (!result.ok) {
           const error = new Error(result.error || "تعذر تنفيذ العملية.");
@@ -314,9 +327,10 @@
         }
         return result;
       }
-      await sleep(450);
+      const delay = attempt < 8 ? 450 : attempt < 18 ? 850 : 1200;
+      await sleep(delay);
     }
-    throw new Error("التسجيل أُرسل لكن لم يصل تأكيد Google Sheets. راجع سجل الرحلات قبل إعادة المحاولة حتى لا يتكرر التسجيل.");
+    throw new Error("التسجيل أُرسل لكن لم يصل تأكيد Google Sheets. راجع السجل قبل إعادة المحاولة حتى لا يتكرر التسجيل.");
   }
 
   function cacheState() {
@@ -324,11 +338,7 @@
   }
 
   function clearLegacySavedAnalyses() {
-    try {
-      localStorage.removeItem("delta_local_lab_analyses_v1");
-    } catch (error) {
-      showToast("تعذر إزالة التحاليل المحفوظة القديمة من هذا الجهاز.", "warning", 6000);
-    }
+    try { localStorage.removeItem("delta_local_lab_analyses_v1"); } catch (_) {}
   }
 
   function readCachedState() {
@@ -362,7 +372,7 @@
           );
         }
       }
-    } catch (error) {
+    } catch (_) {
       mutationQueue = [];
       showToast("تعذر قراءة الطلبات المحفوظة على الجهاز. لا تمسح بيانات التطبيق قبل مراجعة السجل.", "error", 8000);
     }
@@ -373,7 +383,7 @@
       localStorage.setItem(CONFIG.queueKey, JSON.stringify(nextQueue));
       mutationQueue = nextQueue;
       return true;
-    } catch (error) {
+    } catch (_) {
       showToast("مساحة حفظ الطلبات على الجهاز غير كافية. أرسل الطلبات المعلّقة أو وفر مساحة ثم حاول.", "error", 8000);
       return false;
     }
@@ -409,20 +419,29 @@
       const payload = item.payload || {};
       const repPhone = normalizePhone(payload.repPhone || item.userPhone);
       const account = state.accounts.find((entry) => normalizePhone(entry.phone) === repPhone);
+      const repName = account?.name || (repPhone === normalizePhone(state.user?.phone) ? state.user?.name : "");
       return {
         id: item.localRecordId,
         queueRequestId: item.requestId,
         ownerPhone: repPhone,
         repPhone,
-        repName: account?.name || (repPhone === normalizePhone(state.user?.phone) ? state.user?.name : ""),
+        repName,
         timestamp: payload.timestamp || item.createdAt,
         date: payload.date,
         place: payload.place,
         client: payload.client,
+        clientName: payload.clientName,
+        mapsUrl: payload.mapsUrl,
+        lat: payload.lat,
+        lng: payload.lng,
+        notes: payload.notes,
+        createdByPhone: repPhone,
+        createdByName: repName,
         allowance: Number(payload.allowance ?? state.allowance),
         reason: payload.reason,
         proofData: payload.proofData || "",
         status: item.status === "failed" ? "sync-failed" : "sync-pending",
+        queueItemStatus: item.status,
         isLocalQueue: true
       };
     });
@@ -485,13 +504,16 @@
     if (action === "add_trip") item.localRecordId = `local_${requestId}`;
     if (action === "add_extra_day") item.localRecordId = `local_${requestId}`;
     if (action === "add_settlement") item.localRecordId = `local_${requestId}`;
+    if (action === "add_location") item.localRecordId = `local_${requestId}`;
     if (!persistMutationQueue([...mutationQueue, item])) return false;
     renderAll();
     const queuedMessage = action === "add_trip"
       ? "تم حفظ الرحلة على الجهاز؛ بانتظار مزامنتها مع Google Sheets."
       : action === "add_settlement"
         ? "تم حفظ التسوية على الجهاز؛ ستُزامَن مع Google Sheets عند عودة الإنترنت."
-        : "تم حفظ الطلب؛ حالته معلّقة لحين تأكيده في Google Sheets.";
+        : action === "add_location"
+          ? "تم حفظ موقع العميل على الجهاز؛ سيُزامَن مع Google Sheets عند عودة الإنترنت."
+          : "تم حفظ الطلب؛ حالته معلّقة لحين تأكيده في Google Sheets.";
     showToast(queuedMessage, "warning", 3200);
     if (navigator.onLine) syncMutationQueue().catch((error) => showToast(error.message || "تعذرت مزامنة الطلب المحفوظ.", "error", 7000));
     return true;
@@ -559,10 +581,12 @@
             showToast("تم تسجيل اليوم الإضافي في Google Sheets وهو الآن تحت مراجعة المشرف.", "success");
           } else if (item.action === "add_settlement") {
             showToast("تم حفظ تسوية العهدة في Google Sheets.", "success");
+          } else if (item.action === "add_location") {
+            showToast("تم حفظ موقع العميل في Google Sheets.", "success");
           }
         } catch (error) {
           const isTransient = !navigator.onLine ||
-            /تعذر تأكيد|انتهت مهلة|انقطع الإنترنت|تعذر الاتصال|لم يصل تأكيد|راجع سجل/.test(error.message || "");
+            /تعذر تأكيد|انتهت مهلة|انقطع الإنترنت|تعذر الاتصال|لم يصل تأكيد|راجع السجل|راجع سجل/.test(error.message || "");
           if (item.action === "add_trip" && !isTransient) {
             const remaining = mutationQueue.filter((queuedItem) => queuedItem.requestId !== item.requestId);
             activeQueueRequestId = "";
@@ -596,12 +620,10 @@
       activeQueueRequestId = "";
       queueSyncBusy = false;
     }
-  }
-
-  function applyServerState(data) {
+  }function applyServerState(data) {
     if (!data || !data.user) throw new Error("استجابة غير مكتملة من الخادم.");
     if (Number(data.queueVersion) !== 3 || !Array.isArray(data.monthlySummary) || !Array.isArray(data.settlements)) {
-      throw new Error("نسخة Google Apps Script المنشورة قديمة ولا تدعم تسوية العهدة وملخص الشهر. حدّث Code.gs وانشر إصدارًا جديدًا.");
+      throw new Error("نسخة Google Apps Script المنشورة قديمة. حدّث Code.gs وانشر إصدارًا جديدًا.");
     }
     const trips = (Array.isArray(data.trips) ? data.trips : [])
       .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.id || "").localeCompare(String(a.id || "")));
@@ -619,6 +641,10 @@
       settlements: Array.isArray(data.settlements) ? data.settlements : [],
       monthlySummary: Array.isArray(data.monthlySummary) ? data.monthlySummary : [],
       summaryMonth: String(data.summaryMonth || ""),
+      adminKpis: data.adminKpis || null,
+      savedPlaces: Array.isArray(data.savedPlaces) ? data.savedPlaces : [],
+      savedClients: Array.isArray(data.savedClients) ? data.savedClients : [],
+      clientLocations: Array.isArray(data.clientLocations) ? data.clientLocations : [],
       tripCount: totalTripCount,
       tripAllowanceTotal: Number(data.tripAllowanceTotal || 0),
       extraCount: Number(data.extraCount == null ? extraDays.length : data.extraCount),
@@ -700,13 +726,7 @@
       return;
     }
 
-    showToast(
-      lastStateError
-        ? "تعذر تحديث البيانات. يتم عرض آخر بيانات محفوظة."
-        : "تعذر تحديث البيانات. يتم عرض آخر بيانات محفوظة.",
-      "warning",
-      5000
-    );
+    showToast("تعذر تحديث البيانات. يتم عرض آخر بيانات محفوظة.", "warning", 5000);
   }
 
   function runMutation(action, payload, successMessage) {
@@ -732,7 +752,7 @@
         const refreshed = await pullState(false);
         if (action === "delete_trip") {
           const unconfirmed = !navigator.onLine ||
-            /تعذر تأكيد|انتهت مهلة|انقطع الإنترنت|تعذر الاتصال|لم يصل تأكيد|راجع سجل/.test(error.message || "");
+            /تعذر تأكيد|انتهت مهلة|انقطع الإنترنت|تعذر الاتصال|لم يصل تأكيد|راجع السجل|راجع سجل/.test(error.message || "");
           const tripStillExists = state.trips.some((trip) => String(trip.id) === String(payload.id));
           const deletionConfirmedByRefresh = unconfirmed && refreshed && !tripStillExists;
           const resultMessage = deletionConfirmedByRefresh
@@ -816,7 +836,7 @@
   }
 
   function switchTab(tabId) {
-    if (["newTripTab", "extraDayTab", "recordsTab", "settlementTab", "adminTab"].includes(tabId) && !state.user) {
+    if (["newTripTab", "extraDayTab", "locationsTab", "recordsTab", "settlementTab", "adminTab"].includes(tabId) && !state.user) {
       openLogin();
       return;
     }
@@ -844,8 +864,16 @@
       renderExtraDays();
       pullState(false);
     }
+    if (tabId === "locationsTab") {
+      renderLocations();
+      pullState(false);
+    }
     if (tabId === "settlementTab") {
       renderSettlements();
+      pullState(false);
+    }
+    if (tabId === "adminTab") {
+      renderAdminKpis();
       pullState(false);
     }
   }
@@ -882,6 +910,180 @@
     renderLoginEntry();
     document.querySelectorAll(".admin-only").forEach((el) => el.classList.toggle("hidden", !isAdmin()));
     setConnectionBadge();
+  }
+
+  function renderNotificationBadges() {
+    const pending = isAdmin() ? Number(state.pendingExtraCount || 0) : 0;
+    ["recordsTabBadge", "recordsHomeBadge", "extraRecordsBadge"].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.textContent = pending > 99 ? "99+" : String(pending);
+      el.classList.toggle("hidden", pending <= 0);
+    });
+  }
+
+  function renderAdminKpis() {
+    if (!isAdmin()) return;
+    const month = $("summaryMonthInput")?.value || state.summaryMonth;
+    const queuedTrips = queuedLocalRecords("add_trip").filter((trip) => !month || String(trip.date || "").slice(0, 7) === month);
+    const queuedLocs = queuedLocalRecords("add_location");
+    const kpis = state.adminKpis || {
+      monthTripsCount: (state.monthlySummary || []).reduce((s, r) => s + Number(r.days || 0), 0),
+      monthAllowanceTotal: (state.monthlySummary || []).reduce((s, r) => s + Number(r.allowance || 0), 0),
+      locationsCount: (state.clientLocations || []).length
+    };
+    const totalTrips = Number(kpis.monthTripsCount || 0) + queuedTrips.length;
+    const totalAllowance = Number(kpis.monthAllowanceTotal || 0) + queuedTrips.reduce((s, t) => s + Number(t.allowance || 0), 0);
+    const pendingExtra = Number(state.pendingExtraCount || 0);
+    const totalLocs = Number(kpis.locationsCount ?? (state.clientLocations || []).length) + queuedLocs.length;
+
+    if ($("kpiMonthTrips")) $("kpiMonthTrips").textContent = String(totalTrips);
+    if ($("kpiMonthAllowance")) $("kpiMonthAllowance").textContent = formatMoney(totalAllowance);
+    if ($("kpiPendingExtra")) $("kpiPendingExtra").textContent = String(pendingExtra);
+    if ($("kpiLocationsCount")) $("kpiLocationsCount").textContent = String(totalLocs);
+    if ($("kpiReviewExtraBtn")) $("kpiReviewExtraBtn").disabled = pendingExtra <= 0;
+  }
+
+  function renderDatalists() {
+    const placeList = $("savedPlacesList");
+    const clientList = $("savedClientsList");
+    const localTrips = queuedLocalRecords("add_trip");
+    const localLocs = queuedLocalRecords("add_location");
+
+    if (placeList) {
+      const places = new Set([
+        ...(state.savedPlaces || []),
+        ...localTrips.map((t) => String(t.place || "").trim()),
+        ...localLocs.map((l) => String(l.place || "").trim())
+      ].filter(Boolean));
+      placeList.innerHTML = [...places].sort((a, b) => a.localeCompare(b, "ar"))
+        .map((place) => `<option value="${escapeHtml(place)}">`).join("");
+    }
+    if (clientList) {
+      const clients = new Set([
+        ...(state.savedClients || []),
+        ...localTrips.map((t) => String(t.client || "").trim()),
+        ...localLocs.map((l) => String(l.clientName || "").trim())
+      ].filter(Boolean));
+      clientList.innerHTML = [...clients].sort((a, b) => a.localeCompare(b, "ar"))
+        .map((client) => `<option value="${escapeHtml(client)}">`).join("");
+    }
+  }
+
+  function syncTripClientHint() {
+    const clientName = ($("tripClient")?.value || "").trim();
+    const hintBox = $("tripClientLocationHint");
+    const link = $("tripClientLocationLink");
+    if (!hintBox || !link) return;
+    if (!clientName) {
+      hintBox.classList.add("hidden");
+      return;
+    }
+    const allLocs = [...queuedLocalRecords("add_location"), ...(state.clientLocations || [])];
+    const match = allLocs.find((loc) => String(loc.clientName || "").trim() === clientName && loc.mapsUrl);
+    if (match) {
+      if ($("tripPlace") && !$("tripPlace").value.trim() && match.place) {
+        $("tripPlace").value = match.place;
+      }
+      link.href = match.mapsUrl;
+      link.textContent = match.place ? `فتح موقع ${match.clientName} (${match.place})` : `فتح موقع ${match.clientName}`;
+      hintBox.classList.remove("hidden");
+    } else {
+      hintBox.classList.add("hidden");
+    }
+  }
+
+  function renderLocations() {
+    const tbody = $("locationsBody");
+    if (!tbody) return;
+    const query = ($("locationSearchInput")?.value || "").trim().toLocaleLowerCase("ar-EG");
+    const localLocs = queuedLocalRecords("add_location");
+    const rows = [...localLocs, ...(state.clientLocations || [])].filter((loc) => {
+      if (!query) return true;
+      const text = `${loc.clientName || ""} ${loc.place || ""} ${loc.notes || ""} ${loc.createdByName || ""}`.toLocaleLowerCase("ar-EG");
+      return text.includes(query);
+    });
+
+    tbody.innerHTML = "";
+    rows.forEach((loc) => {
+      const tr = document.createElement("tr");
+      [
+        ["العميل", loc.clientName || ""],
+        ["المنطقة", loc.place || "—"],
+        ["ملاحظات", loc.notes || "—"],
+        ["أضيف بواسطة", loc.createdByName || ""]
+      ].forEach(([label, val]) => {
+        const td = document.createElement("td");
+        td.setAttribute("data-label", label);
+        td.textContent = val;
+        tr.appendChild(td);
+      });
+
+      const mapCell = document.createElement("td");
+      mapCell.setAttribute("data-label", "الموقع");
+      const mapActions = document.createElement("div");
+      mapActions.className = "review-actions";
+      if (loc.mapsUrl && /^https?:\/\//i.test(loc.mapsUrl)) {
+        const openLink = document.createElement("a");
+        openLink.className = "btn btn-primary btn-sm";
+        openLink.href = loc.mapsUrl;
+        openLink.target = "_blank";
+        openLink.rel = "noopener noreferrer";
+        openLink.textContent = "📍 فتح الخريطة";
+        mapActions.appendChild(openLink);
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "btn btn-secondary btn-sm";
+        copyBtn.textContent = "نسخ";
+        copyBtn.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(loc.mapsUrl);
+            showToast("تم نسخ رابط الموقع.", "success");
+          } catch (_) {
+            showToast("تعذر النسخ التلقائي؛ استخدم زر فتح الخريطة.", "warning");
+          }
+        });
+        mapActions.appendChild(copyBtn);
+      } else {
+        mapActions.textContent = "لا يوجد رابط";
+      }
+      mapCell.appendChild(mapActions);
+      tr.appendChild(mapCell);
+
+      const actionCell = document.createElement("td");
+      actionCell.setAttribute("data-label", "إجراء");
+      if (loc.isLocalQueue) {
+        const status = document.createElement("span");
+        status.className = `review-status ${loc.queueItemStatus === "failed" ? "review-sync-failed" : "review-sync-pending"}`;
+        status.textContent = loc.queueItemStatus === "failed" ? "تعذر الإرسال" : "بانتظار المزامنة";
+        actionCell.appendChild(status);
+        appendQueueControls(actionCell, queuedRecordFor("add_location", loc.id));
+      } else if (isAdmin() || normalizePhone(loc.createdByPhone) === normalizePhone(state.user?.phone)) {
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn btn-danger btn-sm";
+        delBtn.textContent = "حذف";
+        delBtn.addEventListener("click", async () => {
+          if (delBtn.dataset.actionPending === "true") return;
+          if (!confirm(`هل تريد حذف موقع "${loc.clientName}"؟`)) return;
+          await withButtonProgress(delBtn, "جاري الحذف...", () =>
+            runMutation("delete_location", { id: loc.id }, "تم حذف موقع العميل بنجاح."));
+        });
+        actionCell.appendChild(delBtn);
+      } else {
+        actionCell.textContent = "محفوظ";
+      }
+      tr.appendChild(actionCell);
+      tbody.appendChild(tr);
+    });
+
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="6">لا توجد مواقع محفوظة مطابقة للبحث.</td></tr>';
+    }
+    if ($("locationsSummary")) {
+      $("locationsSummary").textContent = `إجمالي المواقع المحفوظة: ${state.clientLocations.length}${localLocs.length ? ` | بانتظار المزامنة: ${localLocs.length}` : ""}`;
+    }
   }
 
   function renderRepSelect() {
@@ -922,14 +1124,18 @@
         info.appendChild(img);
       }
       const text = document.createElement("div");
-      text.innerHTML = `<strong>${escapeHtml(account.name)}</strong><div class="hint">${escapeHtml(account.phone)} · ${account.role === "admin" ? "مشرف" : "مندوب"}</div>`;
+      text.innerHTML = `<strong>${escapeHtml(account.name)}</strong><div class="hint">${escapeHtml(account.phone)} · ${account.role === "admin" ? "مشرف" : "مندوب"}${account.firstLogin ? " · يحتاج لإنشاء رقم سري" : ""}</div>`;
       info.appendChild(text);
       li.appendChild(info);
       if (isAdmin()) {
         const reset = document.createElement("button");
         reset.type = "button";
         reset.className = "btn btn-secondary";
-        reset.textContent = "إعادة كلمة السر";
+        reset.textContent = "تصفير الرقم السري";
+        const isPrimaryAdmin = account.phone === "01276341407";
+        const currentIsPrimary = state.user?.phone === "01276341407";
+        reset.disabled = (isPrimaryAdmin && !currentIsPrimary) || (account.role === "admin" && !currentIsPrimary);
+        reset.title = reset.disabled ? "لا يمكن تصفير كلمة سر هذا الحساب بالصلاحيات الحالية" : "تصفير الرقم السري وإلزام تعيين رقم جديد";
         reset.addEventListener("click", async () => {
           if (reset.dataset.actionPending === "true") return;
           if (!confirm(`سيتم إلغاء كلمة سر ${account.name}. عند الدخول التالي سيتعين عليه تعيين كلمة سر جديدة. هل تريد المتابعة؟`)) return;
@@ -1062,9 +1268,7 @@
     if ($("monthlySummaryCaption")) {
       $("monthlySummaryCaption").textContent = `من أول يوم في ${month || "الشهر المحدد"} إلى آخر يوم فيه${localTrips.length ? ` · ${localTrips.length} رحلة بانتظار المزامنة` : ""}`;
     }
-  }
-
-  function renderTrips() {
+  }function renderTrips() {
     const tbody = $("recordsBody");
     if (!tbody) return;
     const rows = getVisibleTrips();
@@ -1425,9 +1629,14 @@
 
   function renderAll() {
     renderHeader();
+    renderNotificationBadges();
     renderRepSelect();
     renderReps();
+    renderDatalists();
+    syncTripClientHint();
+    renderLocations();
     renderMonthlySummary();
+    renderAdminKpis();
     renderTrips();
     renderExtraDays();
     renderSettlements();
@@ -1703,18 +1912,18 @@
       const result = await apiPost("list_extra_days", { from, to });
       if (!result?.ok) throw new Error(result?.error || "تعذر تحميل السجلات.");
       const aoa = [
-      ["تقرير الأيام الإضافية - TAGADDOD", "", "", "", "", ""],
-      ["الطابع الزمني","التاريخ","المندوب","السبب / الملاحظات","صورة الإثبات","الحالة"],
-      ...result.extraDays.map((item) => [formatTimestamp(item.timestamp),item.date,item.repName,item.reason,item.proofUrl,reviewLabel(item.status)])
-    ];
-    const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws["!merges"] = [{s:{r:0,c:0},e:{r:0,c:5}}];
-    ws["!cols"] = [{wch:24},{wch:15},{wch:22},{wch:35},{wch:45},{wch:18}];
-    ws["!views"] = [{RTL:true}];
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb,ws,"الأيام الإضافية");
+        ["تقرير الأيام الإضافية - TAGADDOD", "", "", "", "", ""],
+        ["الطابع الزمني","التاريخ","المندوب","السبب / الملاحظات","صورة الإثبات","الحالة"],
+        ...result.extraDays.map((item) => [formatTimestamp(item.timestamp),item.date,item.repName,item.reason,item.proofUrl,reviewLabel(item.status)])
+      ];
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws["!merges"] = [{s:{r:0,c:0},e:{r:0,c:5}}];
+      ws["!cols"] = [{wch:24},{wch:15},{wch:22},{wch:35},{wch:45},{wch:18}];
+      ws["!views"] = [{RTL:true}];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb,ws,"الأيام الإضافية");
       XLSX.writeFile(wb,`الأيام_الإضافية_${from}_${to}.xlsx`);
-    showToast("تم تصدير سجل الأيام الإضافية بنجاح.", "success");
+      showToast("تم تصدير سجل الأيام الإضافية بنجاح.", "success");
     } catch (error) {
       showToast(error.message || "تعذر تصدير الأيام الإضافية.", "error", 6000);
     }
@@ -1843,6 +2052,34 @@
     });
   }
 
+  function captureGpsLocation() {
+    return new Promise((resolve) => {
+      if (!navigator.geolocation) {
+        showToast("المتصفح أو الجهاز لا يدعم تحديد الموقع GPS.", "error", 5000);
+        return resolve(false);
+      }
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const lat = Number(position.coords.latitude.toFixed(6));
+          const lng = Number(position.coords.longitude.toFixed(6));
+          if ($("locLat")) $("locLat").value = String(lat);
+          if ($("locLng")) $("locLng").value = String(lng);
+          if ($("locMapsUrl")) $("locMapsUrl").value = `https://www.google.com/maps?q=${lat},${lng}`;
+          showToast("تم التقاط موقعك الحالي بنجاح.", "success");
+          resolve(true);
+        },
+        (err) => {
+          const msg = err.code === 1
+            ? "تم رفض إذن الوصول للموقع. فعّل GPS واسمح للتطبيق بالموقع."
+            : "تعذر التقاط الموقع الآن. تأكد من تشغيل GPS أو الصق رابط الخريطة يدويًا.";
+          showToast(msg, "error", 6000);
+          resolve(false);
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    });
+  }
+
   function bindEvents() {
     bindProgressClick($("checkUpdateBtn"), "جاري الفحص...", () => checkForAppUpdate(true));
     $("retryFloatingSyncBtn").addEventListener("click", async (event) => {
@@ -1881,6 +2118,10 @@
     document.querySelectorAll(".back-to-home-btn").forEach((button) => button.addEventListener("click", () => switchTab("homeTab")));
     document.querySelectorAll("[data-records-view]").forEach((button) => button.addEventListener("click", () => switchRecordsView(button.dataset.recordsView)));
     document.querySelectorAll("[data-records-back]").forEach((button) => button.addEventListener("click", () => switchRecordsView("home")));
+
+    $("tripClient")?.addEventListener("input", syncTripClientHint);
+    $("tripClient")?.addEventListener("change", syncTripClientHint);
+
     $("tripForm").addEventListener("submit", (event) => {
       event.preventDefault();
       const form = event.currentTarget;
@@ -1907,9 +2148,10 @@
           return showToast("تم تسجيل رحلة لهذا المندوب في هذا التاريخ بالفعل.", "warning", 6000);
         }
         const ok = await enqueueMutation("add_trip", { date, place, client, allowance, repPhone, timestamp: formatTimestamp(new Date()) });
-        if (ok) { $("tripPlace").value = ""; $("tripClient").value = ""; currentPage = 1; renderTrips(); }
+        if (ok) { $("tripPlace").value = ""; $("tripClient").value = ""; syncTripClientHint(); currentPage = 1; renderTrips(); }
       });
     });
+
     $("extraDayForm").addEventListener("submit", (event) => {
       event.preventDefault();
       const form = event.currentTarget;
@@ -1928,6 +2170,36 @@
         }
       });
     });
+
+    bindProgressClick($("captureGpsBtn"), "جاري تحديد الموقع...", captureGpsLocation);
+    $("locationForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      withButtonProgress($("saveLocationBtn"), "جاري حفظ الموقع...", async () => {
+        if (!state.user) return openLogin();
+        const clientName = $("locClientName").value.trim();
+        const place = $("locPlace").value.trim();
+        const mapsUrl = $("locMapsUrl").value.trim();
+        const notes = $("locNotes").value.trim();
+        const lat = $("locLat").value;
+        const lng = $("locLng").value;
+        if (!clientName) return showToast("أدخل اسم العميل أولًا.", "warning");
+        if (!mapsUrl && (!lat || !lng)) return showToast("اضغط تحديد موقعي الحالي (GPS) أو الصق رابط Google Maps.", "warning", 5000);
+        if (mapsUrl && !/^https?:\/\//i.test(mapsUrl)) return showToast("رابط الخريطة يجب أن يبدأ بـ http:// أو https://", "warning");
+        const ok = await enqueueMutation("add_location", { clientName, place, mapsUrl, lat, lng, notes });
+        if (ok) {
+          $("locClientName").value = "";
+          $("locPlace").value = "";
+          $("locMapsUrl").value = "";
+          $("locNotes").value = "";
+          $("locLat").value = "";
+          $("locLng").value = "";
+          renderLocations();
+        }
+      });
+    });
+    $("locationSearchInput")?.addEventListener("input", renderLocations);
+    bindProgressClick($("syncLocationsNowBtn"), "جاري تحديث المواقع...", () => pullState(true));
+
     $("settlementForm").addEventListener("submit", (event) => {
       event.preventDefault();
       const form = event.currentTarget;
@@ -1952,6 +2224,7 @@
     $("settlementForm").addEventListener("input", updateSettlementTotals);
     $("addSettlementExpenseBtn").addEventListener("click", () => addSettlementExpenseRow());
     bindProgressClick($("shareSettlementBtn"), "جاري تجهيز صورة التسوية...", shareSettlementImage);
+
     $("addRepForm").addEventListener("submit", (event) => {
       event.preventDefault();
       if (!isAdmin()) return alert("غير مصرح.");
@@ -1970,6 +2243,11 @@
       if (!Number.isFinite(allowance) || allowance < 0) return showToast("أدخل قيمة بدل صحيحة.", "warning");
       await runMutation("set_allowance", { allowance }, "تم حفظ بدل السفر الافتراضي بنجاح.");
     });
+    $("kpiReviewExtraBtn")?.addEventListener("click", () => {
+      switchTab("recordsTab");
+      switchRecordsView("extra");
+    });
+
     ["fromDate", "toDate"].forEach((id) => $(id).addEventListener("change", () => { currentPage = 1; renderTrips(); }));
     $("tripSearchInput").addEventListener("input", () => { currentPage = 1; renderTrips(); });
     bindProgressClick($("prevTripsPageBtn"), "جاري تحديث الرحلات...", async () => { currentPage -= 1; await pullState(true); });
@@ -1986,6 +2264,7 @@
     $("approveAllExtraBtn").addEventListener("click", (event) => bulkReview("extra", "approved", event.currentTarget));
     $("rejectAllExtraBtn").addEventListener("click", (event) => bulkReview("extra", "rejected", event.currentTarget));
     $("retryFailedExtraBtn").addEventListener("click", (event) => retryFailedReviews("extra", event.currentTarget));
+
     const today = new Date();
     const todayDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
     $("tripDate").value = todayDate;
@@ -1995,6 +2274,7 @@
     addSettlementExpenseRow();
     $("summaryMonthInput").addEventListener("change", async () => {
       renderMonthlySummary();
+      renderAdminKpis();
       await pullState(false);
     });
     window.addEventListener("online", async () => {
@@ -2004,7 +2284,7 @@
     });
     window.addEventListener("offline", () => {
       setConnectionBadge();
-      showToast("الاتصال انقطع. الرحلات والتسويات الجديدة ستُحفظ على الجهاز وتُزامَن عند عودة الإنترنت.", "warning", 7000);
+      showToast("الاتصال انقطع. الرحلات والتسويات والمواقع الجديدة ستُحفظ على الجهاز وتُزامَن عند عودة الإنترنت.", "warning", 7000);
     });
     window.setInterval(() => { if (navigator.onLine) syncMutationQueue(); }, 15000);
   }
