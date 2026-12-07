@@ -1,6 +1,0 @@
-{
-  "name": "مشغلي الحركة | TAGADDOD",
-  "description": "إدارة حركة TAGADDOD ومناديب جمع الزيت بعربيات الفناطيس: تحليل العينات، بدل السفر، الأيام الإضافية، تسوية العهدة، ومواقع العملاء.",
-  "requestFramePermissions": ["geolocation"],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
