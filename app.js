@@ -15,6 +15,7 @@
     poundsKey: "delta_pounds_records_v1",
     cardsKey: "delta_cards_records_v1",
     combinedCustodyKey: "delta_combined_custody_v1",
+    themeKey: "delta_theme_mode_v1",
     pageSize: 10
   };
 
@@ -25,6 +26,7 @@
     trips: [],
     extraDays: [],
     settlements: [],
+    custodySettlements: [],
     custodyBalances: {},
     closeDays: [],
     monthlySummary: [],
@@ -527,7 +529,9 @@
     const queuedMessage = action === "add_trip"
       ? "تم حفظ الرحلة على الجهاز؛ بانتظار مزامنتها مع Google Sheets."
       : action === "add_settlement"
-        ? "تم حفظ التسوية على الجهاز؛ ستُزامَن مع Google Sheets عند عودة الإنترنت."
+        ? payload.isCustody === true
+          ? "تم حفظ العهدة على الجهاز؛ سيُزامَن الرصيد عند عودة الإنترنت."
+          : "تم حفظ التسوية على الجهاز؛ ستُزامَن مع Google Sheets عند عودة الإنترنت."
         : action === "add_close_day"
           ? "تم حفظ تقفيل اليوم؛ ستتم مزامنته مع Google Sheets."
         : action === "add_location"
@@ -599,7 +603,12 @@
           } else if (item.action === "add_extra_day") {
             showToast("تم تسجيل اليوم الإضافي في Google Sheets وهو الآن تحت مراجعة المشرف.", "success");
           } else if (item.action === "add_settlement") {
-            showToast("تم حفظ تسوية العهدة في Google Sheets.", "success");
+            showToast(
+              item.payload?.isCustody === true
+                ? "تم حفظ عهدة البسكول والكارتات وتحديث الرصيد."
+                : "تم حفظ تسوية العهدة في Google Sheets.",
+              "success"
+            );
           } else if (item.action === "add_close_day") {
             showToast("تم حفظ تقفيل اليوم في Google Sheets.", "success");
           } else if (item.action === "add_location") {
@@ -641,11 +650,24 @@
       activeQueueRequestId = "";
       queueSyncBusy = false;
     }
-  }function applyServerState(data) {
+  }
+
+  function isCustodySettlement(item) {
+    if (typeof item?.isCustody === "boolean") return item.isCustody;
+    const expenses = Array.isArray(item?.expenses) ? item.expenses : [];
+    return expenses.some((expense) => expense.type === "pounds" || expense.type === "cards") ||
+      (!expenses.length && Number(item?.receivedToday || 0) > 0 && Number(item?.spent || 0) === 0);
+  }
+
+  function applyServerState(data) {
     if (!data || !data.user) throw new Error("استجابة غير مكتملة من الخادم.");
     if (Number(data.queueVersion) !== 4 || !Array.isArray(data.monthlySummary) || !Array.isArray(data.settlements) || !Array.isArray(data.closeDays)) {
-      throw new Error("نسخة Google Apps Script المنشورة قديمة. حدّث Code.gs وانشر إصدارًا جديدًا.");
+      throw new Error("نسخة Google Apps Script المنشورة قديمة. حدّث Code.gs إلى الإصدار الجديد وانشره.");
     }
+    const receivedSettlements = Array.isArray(data.settlements) ? data.settlements : [];
+    const custodySettlements = Array.isArray(data.custodySettlements)
+      ? data.custodySettlements
+      : receivedSettlements.filter(isCustodySettlement);
     const trips = (Array.isArray(data.trips) ? data.trips : [])
       .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.id || "").localeCompare(String(a.id || "")));
     const totalTripCount = Number(data.tripCount == null ? trips.length : data.tripCount);
@@ -659,7 +681,10 @@
       accounts: Array.isArray(data.accounts) ? data.accounts : [],
       trips,
       extraDays,
-      settlements: Array.isArray(data.settlements) ? data.settlements : [],
+      settlements: Array.isArray(data.custodySettlements)
+        ? receivedSettlements
+        : receivedSettlements.filter((item) => !isCustodySettlement(item)),
+      custodySettlements,
       closeDays: Array.isArray(data.closeDays) ? data.closeDays : [],
       custodyBalances: data.custodyBalances && typeof data.custodyBalances === "object" ? data.custodyBalances : {},
       monthlySummary: Array.isArray(data.monthlySummary) ? data.monthlySummary : [],
@@ -900,8 +925,44 @@
     if (view === "auth") $("authSection")?.classList.remove("hidden");
     else if (view === "profile") $("profileModalSection")?.classList.remove("hidden");
     else $("appSection")?.classList.remove("hidden");
+    document.body.classList.toggle("analysis-view", view === "app" && $("analysisTab")?.classList.contains("active"));
     renderLoginEntry();
     $("backToSamplesBtn")?.classList.toggle("hidden", view !== "auth");
+  }
+
+  function renderThemeToggle(isDarkMode) {
+    document.body.classList.toggle("dark-mode", isDarkMode);
+    const button = $("themeToggleBtn");
+    const icon = button?.querySelector(".theme-toggle-icon");
+    const label = $("themeToggleLabel");
+    if (!button || !icon || !label) return;
+    const accessibleLabel = isDarkMode ? "تفعيل الوضع النهاري" : "تفعيل الوضع الليلي";
+    icon.textContent = isDarkMode ? "☀️" : "🌙";
+    label.textContent = isDarkMode ? "الوضع النهاري" : "الوضع الليلي";
+    button.setAttribute("aria-label", accessibleLabel);
+    button.setAttribute("title", accessibleLabel);
+    button.setAttribute("aria-pressed", String(isDarkMode));
+  }
+
+  function loadThemeMode() {
+    let isDarkMode = false;
+    try {
+      isDarkMode = localStorage.getItem(CONFIG.themeKey) === "dark";
+    } catch (error) {
+      console.warn("تعذر قراءة تفضيل الوضع اللوني.", error);
+    }
+    renderThemeToggle(isDarkMode);
+  }
+
+  function toggleThemeMode() {
+    const isDarkMode = !document.body.classList.contains("dark-mode");
+    renderThemeToggle(isDarkMode);
+    try {
+      localStorage.setItem(CONFIG.themeKey, isDarkMode ? "dark" : "light");
+    } catch (error) {
+      console.warn("تعذر حفظ تفضيل الوضع اللوني.", error);
+      showToast("تعذر حفظ اختيار الوضع على هذا الجهاز.", "warning", 5000);
+    }
   }
 
   function renderLoginEntry() {
@@ -925,7 +986,7 @@
   }
 
   function switchTab(tabId) {
-    if (["closeDayTab", "poundsTab", "cardsTab", "newTripTab", "extraDayTab", "locationsTab", "recordsTab", "settlementTab", "adminTab"].includes(tabId) && !state.user) {
+    if (["closeDayTab", "poundsTab", "cardsTab", "newTripTab", "extraDayTab", "locationsTab", "recordsTab", "custodyTab", "settlementTab", "adminTab"].includes(tabId) && !state.user) {
       openLogin();
       return;
     }
@@ -934,6 +995,7 @@
       return;
     }
     $("appTabs")?.classList.toggle("hidden", tabId === "homeTab");
+    document.body.classList.toggle("analysis-view", tabId === "analysisTab");
     document.querySelectorAll(".tab-btn").forEach((button) => button.classList.toggle("active", button.dataset.tab === tabId));
     document.querySelectorAll(".tab-panel").forEach((panel) => panel.classList.toggle("active", panel.id === tabId));
     if (tabId !== "recordsTab") $("floatingSyncStatus")?.classList.add("hidden");
@@ -955,6 +1017,11 @@
     }
     if (tabId === "locationsTab") {
       renderLocations();
+      pullState(false);
+    }
+    if (tabId === "custodyTab") {
+      applyRememberedCustodyBalance();
+      renderSettlements();
       pullState(false);
     }
     if (tabId === "settlementTab") {
@@ -1069,9 +1136,9 @@
       <tr>
         <td data-label="التاريخ">${escapeHtml(record.date || "")}</td>
         <td data-label="المندوب">${escapeHtml(record.repName || "")}</td>
-        <td data-label="العميل">${escapeHtml(record.client || "")}</td>
+        <td data-label="التاجر">${escapeHtml(record.client || "")}</td>
+        <td data-label="الكمية النازلة في الأوردر">${escapeHtml(record.orderQty ?? "")}</td>
         <td data-label="الكمية المستلمة">${escapeHtml(record.receivedQty ?? "")}</td>
-        <td data-label="كمية الأوردر">${escapeHtml(record.orderQty ?? "")}</td>
         <td data-label="العربية">${escapeHtml(record.vehicle || "")}</td>
       </tr>
     `).join("") : '<tr><td colspan="6">لا توجد تقفيلات مسجلة في هذا التاريخ.</td></tr>';
@@ -1095,10 +1162,10 @@
     container.innerHTML = records.map((record, index) => `
       <article class="close-day-record">
         <div><span>التاريخ</span><strong>${escapeHtml(record.date)}</strong></div>
-        <div><span>اسم العميل</span><strong>${escapeHtml(record.client)}</strong></div>
-        <div><span>الكميه المستلمه</span><strong>${escapeHtml(record.receivedQty)} باند</strong></div>
-        <div><span>الكميه النازله بالأوردر</span><strong>${escapeHtml(record.orderQty)} باند</strong></div>
-        <div><span>عربيه المنسوب</span><strong>${escapeHtml(record.vehicle)}</strong></div>
+        <div><span>التاجر</span><strong>${escapeHtml(record.client)}</strong></div>
+        <div><span>الكمية المستلمة</span><strong>${escapeHtml(record.receivedQty)}</strong></div>
+        <div><span>الكمية النازلة في الأوردر</span><strong>${escapeHtml(record.orderQty)}</strong></div>
+        <div><span>العربية</span><strong>${escapeHtml(record.vehicle)}</strong></div>
         <button class="secondary close-day-share-btn" type="button" data-close-index="${index}">مشاركة</button>
       </article>
     `).join("");
@@ -1121,38 +1188,56 @@
 
   function closeDayText(record) {
     return [
-      "تقفيل اليوم",
       `التاريخ: ${record.date}`,
-      `اسم العميل: ${record.client}`,
-      `الكميه المستلمه: ${record.receivedQty} باند`,
-      `الكميه النازله في الأوردر: ${record.orderQty} باند`,
-      `عربيه المنسوب: ${record.vehicle}`
+      `التاجر: ${record.client}`,
+      `الكمية المستلمة: ${record.receivedQty}`,
+      `العربية: ${record.vehicle}`
     ].join("\n");
+  }
+
+  function collectCloseDayForm() {
+    const date = $("closeDayDate")?.value;
+    const client = $("closeDayClient")?.value.trim();
+    const receivedQty = $("closeDayReceivedQty")?.value.trim();
+    const orderQty = $("closeDayOrderQty")?.value.trim();
+    const vehicle = $("closeDayVehicle")?.value.trim();
+    if (!date || !client || receivedQty === "" || orderQty === "" || !vehicle) {
+      throw new Error("أكمل التاريخ واسم التاجر والكميات والعربية.");
+    }
+    if (![Number(receivedQty), Number(orderQty)].every((quantity) => Number.isFinite(quantity) && quantity >= 0)) {
+      throw new Error("أدخل كميتي المستلم والنازل في الأوردر كأرقام صحيحة غير سالبة.");
+    }
+    const repPhone = isAdmin() ? $("closeDayRepSelect")?.value : state.user?.phone;
+    const rep = state.accounts.find((account) => normalizePhone(account.phone) === normalizePhone(repPhone));
+    if (!repPhone || !rep) throw new Error("اختر المندوب.");
+    return {
+      id: `close_${newRequestId()}`,
+      date,
+      client,
+      receivedQty: Number(receivedQty),
+      orderQty: Number(orderQty),
+      vehicle,
+      repPhone: normalizePhone(repPhone),
+      repName: rep.name,
+      ownerPhone: normalizePhone(repPhone),
+      createdAt: new Date().toISOString()
+    };
   }
 
   async function shareCloseDayRecord(record) {
     if (!record) return;
     const text = closeDayText(record);
     const files = [];
-    let images = record.images || [];
-    const formMatchesRecord = $("closeDayDate")?.value === record.date &&
-      $("closeDayClient")?.value.trim() === record.client &&
-      Number($("closeDayReceivedQty")?.value) === Number(record.receivedQty) &&
-      Number($("closeDayOrderQty")?.value) === Number(record.orderQty) &&
-      $("closeDayVehicle")?.value.trim() === record.vehicle;
-    if (!images.length && formMatchesRecord && $("closeDayImages")?.files?.length) {
-      images = await prepareCloseDayImages($("closeDayImages").files);
-    }
-    for (const image of images) {
+    for (const image of record.images || []) {
       const blob = await (await fetch(image.dataUrl)).blob();
       files.push(new File([blob], image.name || "فاتورة.jpg", { type: blob.type || "image/jpeg" }));
     }
     if (navigator.share) {
       try {
         if (files.length && navigator.canShare?.({ files })) {
-          await navigator.share({ title: "تقفيل اليوم", text, files });
+          await navigator.share({ text, files });
         } else {
-          await navigator.share({ title: "تقفيل اليوم", text });
+          await navigator.share({ text });
         }
         showToast("تمت مشاركة تقفيل اليوم.", "success");
         return;
@@ -1175,26 +1260,12 @@
     const hasTripToday = [...state.trips, ...queuedLocalRecords("add_trip")].some((trip) =>
       trip.date === today && normalizePhone(trip.ownerPhone || trip.repPhone) === phone
     );
-    const hasCloseToday = [...(state.closeDays || []), ...readCloseDayRecords()].some((record) =>
-      record.date === today && (!record.ownerPhone || normalizePhone(record.ownerPhone) === phone)
-    );
-    const pendingQueue = mutationQueue.filter((item) => item.status === "queued" || item.status === "failed").length;
-    const alerts = [];
-    if (!hasTripToday) alerts.push({ tone: "warning", icon: "🛣️", title: "لم تسجل رحلة اليوم", text: "سجّل رحلة اليوم الآن.", action: "newTripTab", label: "تسجيل الرحلة" });
-    if (!hasCloseToday) alerts.push({ tone: "warning", icon: "✅", title: "تقفيل اليوم لم يسجل بعد", text: "أكمل التقفيل واحفظ السجلات.", action: "closeDayTab", label: "فتح التقفيل" });
-    if (Number(state.pendingExtraCount || 0) > 0) alerts.push({ tone: "info", icon: "➕", title: `${state.pendingExtraCount} طلبات أيام إضافية معلقة`, text: "راجع السجلات المعلّقة.", action: "recordsTab", label: "عرض الطلبات" });
-    if (!navigator.onLine || pendingQueue) alerts.push({ tone: "error", icon: "☁️", title: pendingQueue ? `${pendingQueue} عمليات بانتظار المزامنة` : "التطبيق غير متصل بالإنترنت", text: "مزامنة البيانات أو الانتقال إلى السجلات.", action: "sync", label: pendingQueue ? "مزامنة الآن" : "إعادة المحاولة" });
-
-    alerts.forEach((alert) => {
-      const item = document.createElement("article");
-      item.className = `smart-alert ${alert.tone}`;
-      item.innerHTML = `<span class="smart-alert-icon">${alert.icon}</span><div><strong>${escapeHtml(alert.title)}</strong><p>${escapeHtml(alert.text)}</p></div><button class="secondary" type="button">${escapeHtml(alert.label)}</button>`;
-      item.querySelector("button").addEventListener("click", () => {
-        if (alert.action === "sync") syncMutationQueue().catch(() => {});
-        else switchTab(alert.action);
-      });
-      container.appendChild(item);
-    });
+    if (hasTripToday) return;
+    const item = document.createElement("article");
+    item.className = "smart-alert warning";
+    item.innerHTML = '<span class="smart-alert-icon">🛣️</span><div><strong>لم تسجل بدل السفر اليوم</strong><p>سجّل بدل السفر الآن حتى لا تنساه.</p></div><button class="secondary" type="button">تسجيل بدل السفر</button>';
+    item.querySelector("button").addEventListener("click", () => switchTab("newTripTab"));
+    container.appendChild(item);
   }
 
   function readCustodyBalances() {
@@ -1240,7 +1311,7 @@
     const row = document.createElement("div");
     row.className = "custody-item-row";
     row.innerHTML = `
-      <label>${type === "pounds" ? "العميل / بند البسكول" : "العميل / بند الكارتات"}<input type="text" data-custody-name maxlength="150" value="${escapeHtml(name)}" placeholder="${type === "pounds" ? "اسم العميل أو رقم الباند" : "اسم العميل أو رقم الكارت"}"></label>
+      <label>${type === "pounds" ? "التاجر / بند البسكول" : "التاجر / بند الكارتات"}<input type="text" data-custody-name maxlength="150" value="${escapeHtml(name)}" placeholder="${type === "pounds" ? "اسم التاجر أو رقم البند" : "اسم التاجر أو رقم الكارت"}"></label>
       <label>المبلغ (جنيه)<input type="number" data-custody-amount min="0" step="0.01" value="${escapeHtml(amount)}" inputmode="decimal" placeholder="0.00"></label>
       <label>صور الإثبات<input type="file" accept="image/*" multiple data-custody-proofs></label>
       <button class="btn btn-danger btn-sm" type="button" data-remove-custody>حذف البند</button>
@@ -1645,6 +1716,14 @@
       settlementSelect.disabled = !isAdmin();
       applyRememberedCustodyBalance();
     }
+    const dailySettlementSelect = $("dailySettlementRepSelect");
+    if (dailySettlementSelect && state.user) {
+      const settlementReps = isAdmin() ? state.accounts.filter((account) => account.role === "rep") : [state.user];
+      dailySettlementSelect.innerHTML = settlementReps
+        .map((account) => `<option value="${escapeHtml(account.phone)}">${escapeHtml(account.name)}</option>`)
+        .join("");
+      dailySettlementSelect.disabled = !isAdmin();
+    }
     ["pounds", "cards"].forEach((type) => {
       const select = $(`${type}RepSelect`);
       if (!select || !state.user) return;
@@ -1871,7 +1950,7 @@
     if (!body) return;
     const savedRows = (state.settlements || []).map((item) => ({ ...item, localQueueItem: null }));
     const queuedRows = currentUserQueue()
-      .filter((item) => item.action === "add_settlement" && (item.status === "queued" || item.status === "failed"))
+      .filter((item) => item.action === "add_settlement" && item.payload?.isCustody !== true && (item.status === "queued" || item.status === "failed"))
       .map((item) => {
         const payload = item.payload || {};
         const repPhone = normalizePhone(payload.repPhone || item.userPhone);
@@ -1925,8 +2004,8 @@
     $("settlementsSummary").textContent = `آخر 10 تسويات محفوظة في Google Sheets${pendingCount ? ` · ${pendingCount} بانتظار المزامنة` : ""}`;
   }
 
-  function addSettlementExpenseRow(name = "", amount = "", gratuity = "", type = "other") {
-    const container = $("settlementExpenses");
+  function addSettlementExpenseRow(name = "", amount = "", gratuity = "", type = "other", containerId = "dailySettlementExpenses") {
+    const container = $(containerId);
     if (!container) return;
     const row = document.createElement("div");
     row.className = `settlement-expense-row settlement-${type}`;
@@ -1955,13 +2034,14 @@
     });
     row.querySelector("[data-remove-expense]").addEventListener("click", () => {
       row.remove();
-      updateSettlementTotals();
+      updateDailySettlementTotals();
     });
     container.appendChild(row);
   }
 
   function updateSettlementTotals() {
     const prior = Number($("settlementPriorBalance")?.value || 0);
+    const receivedToday = Number($("settlementReceivedToday")?.value || 0);
     const pounds = [...document.querySelectorAll("#settlementPoundsItems .custody-item-row")].reduce((sum, row) => {
       const amount = Number(row.querySelector("[data-custody-amount]")?.value || 0);
       return sum + (Number.isFinite(amount) && amount >= 0 ? amount : 0);
@@ -1970,8 +2050,10 @@
       const amount = Number(row.querySelector("[data-custody-amount]")?.value || 0);
       return sum + (Number.isFinite(amount) && amount >= 0 ? amount : 0);
     }, 0);
-    const remaining = prior - pounds - cards;
+    const cashAvailable = prior + receivedToday;
+    const remaining = cashAvailable - pounds - cards;
     $("custodyPriorTotal").textContent = formatMoney(prior);
+    $("custodyCashAvailable").textContent = formatMoney(cashAvailable);
     $("custodyPoundsTotal").textContent = formatMoney(pounds);
     $("custodyCardsTotal").textContent = formatMoney(cards);
     $("custodyRemaining").textContent = formatMoney(remaining);
@@ -2014,10 +2096,14 @@
     const date = $("settlementDate").value;
     const repPhone = isAdmin() ? $("settlementRepSelect").value : state.user?.phone;
     const priorBalance = Number($("settlementPriorBalance").value || 0);
+    const receivedToday = Number($("settlementReceivedToday").value || 0);
     if (!date) throw new Error("اختر تاريخ التسوية.");
     if (!repPhone) throw new Error("اختر المندوب.");
     if (!Number.isFinite(priorBalance) || priorBalance < 0) {
       throw new Error("أدخل العهده السابقه بمبلغ صحيح غير سالب.");
+    }
+    if (!Number.isFinite(receivedToday) || receivedToday < 0) {
+      throw new Error("أدخل المبلغ المضاف للعهدة بشكل صحيح.");
     }
     const expenses = [];
     for (const containerId of ["settlementPoundsItems", "settlementCardsItems"]) {
@@ -2040,70 +2126,147 @@
         });
       }
     }
-    for (const row of $("settlementExpenses")?.querySelectorAll(".settlement-expense-row") || []) {
-      const name = row.querySelector("[data-expense-name]").value.trim();
-      const amountText = row.querySelector("[data-expense-amount]").value.trim();
-      if (!name && !amountText) continue;
-      const amount = Number(amountText);
-      const gratuityText = row.querySelector("[data-expense-gratuity]").value.trim();
-      const gratuity = Number(gratuityText || 0);
-      if (!name || !amountText || !Number.isFinite(amount) || amount < 0 || !Number.isFinite(gratuity) || gratuity < 0) {
-        throw new Error("أكمل البيان والمبلغ، وتأكد من صحة قيمة الإكرامية.");
-      }
-      let proofImages = [];
-      try { proofImages = JSON.parse(row.dataset.proofImages || "[]"); } catch (error) { proofImages = []; }
-      expenses.push({ name, amount, gratuity, type: row.dataset.expenseType || "other", proofImages });
-    }
     if (expenses.length > 100) throw new Error("لا يمكن إضافة أكثر من 100 بند في التسوية.");
     const account = state.accounts.find((item) => normalizePhone(item.phone) === normalizePhone(repPhone));
     const repName = account?.name || state.user?.name || "";
-    return { date, repPhone, repName, receivedToday: 0, priorBalance, expenses, isCustody: true };
+    const spent = expenses.reduce((sum, item) => sum + item.amount, 0);
+    if (spent > priorBalance + receivedToday) throw new Error("المبلغ المتاح لا يكفي لتغطية بنود البسكول والكارتات.");
+    if (!expenses.length && receivedToday === 0) throw new Error("أضف مبلغًا للعهدة أو بند بسكول أو كارتات قبل المشاركة.");
+    return { date, repPhone, repName, receivedToday, priorBalance, expenses, isCustody: true };
   }
 
   async function shareCombinedCustody() {
+    if (!state.user) return openLogin();
     const settlement = collectSettlementForm();
     const pounds = settlement.expenses.filter((item) => item.type === "pounds");
     const cards = settlement.expenses.filter((item) => item.type === "cards");
-    const spent = pounds.reduce((sum, item) => sum + item.amount, 0) +
-      cards.reduce((sum, item) => sum + item.amount, 0);
-    const remaining = settlement.priorBalance - spent;
+    const spent = settlement.expenses.reduce((sum, item) => sum + item.amount, 0);
+    const remaining = settlement.priorBalance + settlement.receivedToday - spent;
 
     const lines = [
-      "تسوية العهدة",
       `التاريخ: ${settlement.date}`,
-      `العهده السابقه: ${formatMoney(settlement.priorBalance)}`
+      `الرصيد السابق: ${formatMoney(settlement.priorBalance)}`,
+      `العهدة المضافة: ${formatMoney(settlement.receivedToday)}`
     ];
-    pounds.forEach((item) => lines.push(`بسكول العميل ${item.name} ${formatMoney(item.amount)}`));
-    cards.forEach((item) => lines.push(`كارتات ${item.name} ${formatMoney(item.amount)}`));
+    pounds.forEach((item) => lines.push(`بسكول - ${item.name}: ${formatMoney(item.amount)}`));
+    cards.forEach((item) => lines.push(`كارتات - ${item.name}: ${formatMoney(item.amount)}`));
     lines.push(`باقي: ${formatMoney(remaining)}`);
-    lines.push(`المندوب: ${settlement.repName}`);
     const text = lines.join("\n");
+
+    if (!enqueueMutation("add_settlement", settlement)) return;
+    state.custodyBalances = { ...(state.custodyBalances || {}), [normalizePhone(settlement.repPhone)]: remaining };
+    writeCustodyBalance(settlement.repPhone, remaining);
+    $("settlementPriorBalance").value = remaining.toFixed(2);
+    $("settlementReceivedToday").value = "0";
+    $("settlementNewCashInput").value = "";
+    $("settlementPoundsItems").innerHTML = "";
+    $("settlementCardsItems").innerHTML = "";
+    addCombinedCustodyRow("settlementPoundsItems", "pounds");
+    addCombinedCustodyRow("settlementCardsItems", "cards");
+    updateSettlementTotals();
+    renderSettlements();
 
     const files = [];
     for (const item of settlement.expenses) {
       for (const image of item.proofImages || []) {
-        try {
-          const blob = await (await fetch(image.dataUrl)).blob();
-          files.push(new File([blob], image.name || "اثبات.jpg", { type: blob.type || "image/jpeg" }));
-        } catch (error) {}
+        const blob = await (await fetch(image.dataUrl)).blob();
+        files.push(new File([blob], image.name || "اثبات.jpg", { type: blob.type || "image/jpeg" }));
       }
     }
 
     if (navigator.share) {
       try {
         if (files.length && navigator.canShare?.({ files })) {
-          await navigator.share({ title: "تسوية العهدة", text, files });
+          await navigator.share({ text, files });
         } else {
-          await navigator.share({ title: "تسوية العهدة", text });
+          await navigator.share({ text });
         }
-        showToast("تمت مشاركة العهدة بالتفصيل.", "success");
-        return;
       } catch (error) {
-        if (error?.name === "AbortError") return;
+        if (error?.name !== "AbortError") throw error;
       }
     }
-    if (navigator.clipboard) await navigator.clipboard.writeText(text).catch(() => {});
-    showToast("تم تجهيز تفاصيل العهدة للمشاركة أو النسخ.", "success");
+    if (!navigator.share && navigator.clipboard) await navigator.clipboard.writeText(text);
+    showToast("تم تسجيل العهدة وحفظ الرصيد المتبقي. الصور تُشارك ولا تُحفظ في سجل العهدة.", "success", 6000);
+  }
+
+  function updateDailySettlementTotals() {
+    const prior = Number($("dailySettlementPriorBalance")?.value || 0);
+    const receivedToday = Number($("dailySettlementReceivedToday")?.value || 0);
+    const spent = [...document.querySelectorAll("#dailySettlementExpenses .settlement-expense-row")].reduce((sum, row) => {
+      const amount = Number(row.querySelector("[data-expense-amount]")?.value || 0);
+      const gratuity = Number(row.querySelector("[data-expense-gratuity]")?.value || 0);
+      return sum + (Number.isFinite(amount) && amount >= 0 ? amount : 0) +
+        (Number.isFinite(gratuity) && gratuity >= 0 ? gratuity : 0);
+    }, 0);
+    const available = prior + receivedToday;
+    $("dailySettlementAvailable").textContent = formatMoney(available);
+    $("dailySettlementSpent").textContent = formatMoney(spent);
+    $("dailySettlementRemaining").textContent = formatMoney(available - spent);
+    $("dailySettlementRemaining").classList.toggle("negative", spent > available);
+  }
+
+  function collectDailySettlementForm() {
+    const date = $("dailySettlementDate").value;
+    const repPhone = isAdmin() ? $("dailySettlementRepSelect").value : state.user?.phone;
+    const priorBalance = Number($("dailySettlementPriorBalance").value || 0);
+    const receivedToday = Number($("dailySettlementReceivedToday").value || 0);
+    if (!date || !repPhone) throw new Error("اختر التاريخ والمندوب.");
+    if (![priorBalance, receivedToday].every((amount) => Number.isFinite(amount) && amount >= 0)) {
+      throw new Error("راجع الرصيد السابق والمبلغ المستلم.");
+    }
+    const expenses = [];
+    for (const row of $("dailySettlementExpenses").querySelectorAll(".settlement-expense-row")) {
+      const name = row.querySelector("[data-expense-name]").value.trim();
+      const amountText = row.querySelector("[data-expense-amount]").value.trim();
+      const gratuityText = row.querySelector("[data-expense-gratuity]").value.trim();
+      if (!name && !amountText && !gratuityText) continue;
+      const amount = Number(amountText);
+      const gratuity = Number(gratuityText || 0);
+      if (!name || !amountText || !Number.isFinite(amount) || amount < 0 || !Number.isFinite(gratuity) || gratuity < 0) {
+        throw new Error("أكمل بيان المصروف والمبلغ والإكرامية بشكل صحيح.");
+      }
+      let proofImages = [];
+      try { proofImages = JSON.parse(row.dataset.proofImages || "[]"); } catch (error) { proofImages = []; }
+      expenses.push({ name, amount, gratuity, type: "other", proofImages });
+    }
+    if (!expenses.length) throw new Error("أضف مصروفًا واحدًا على الأقل.");
+    const account = state.accounts.find((item) => normalizePhone(item.phone) === normalizePhone(repPhone));
+    const repName = account?.name || state.user?.name || "";
+    return { date, repPhone, repName, priorBalance, receivedToday, expenses };
+  }
+
+  async function shareDailySettlement() {
+    const settlement = collectDailySettlementForm();
+    const available = settlement.priorBalance + settlement.receivedToday;
+    const spent = settlement.expenses.reduce((sum, item) => sum + item.amount + item.gratuity, 0);
+    const lines = [
+      `تسوية العهدة - ${settlement.date}`,
+      `الرصيد السابق: ${formatMoney(settlement.priorBalance)}`,
+      `المبلغ المستلم: ${formatMoney(settlement.receivedToday)}`,
+      ...settlement.expenses.map((item) => `${item.name}: ${formatMoney(item.amount)}${item.gratuity ? ` · إكرامية ${formatMoney(item.gratuity)}` : ""}`),
+      `إجمالي المتاح: ${formatMoney(available)}`,
+      `المصروف: ${formatMoney(spent)}`,
+      `المتبقي: ${formatMoney(available - spent)}`,
+      `المندوب: ${settlement.repName}`
+    ];
+    const files = [];
+    for (const item of settlement.expenses) {
+      for (const image of item.proofImages || []) {
+        const blob = await (await fetch(image.dataUrl)).blob();
+        files.push(new File([blob], image.name || "اثبات.jpg", { type: blob.type || "image/jpeg" }));
+      }
+    }
+    const text = lines.join("\n");
+    if (navigator.share) {
+      try {
+        if (files.length && navigator.canShare?.({ files })) await navigator.share({ text, files });
+        else await navigator.share({ text });
+      } catch (error) {
+        if (error?.name !== "AbortError") throw error;
+      }
+    } else if (navigator.clipboard) {
+      await navigator.clipboard.writeText(text);
+    }
   }
 
   async function shareSettlementImage() {
@@ -2832,6 +2995,7 @@
 
   function bindEvents() {
     bindProgressClick($("checkUpdateBtn"), "جاري الفحص...", () => checkForAppUpdate(true));
+    $("themeToggleBtn")?.addEventListener("click", toggleThemeMode);
     $("retryUpdateDownloadBtn").addEventListener("click", triggerUpdateApkDownload);
     $("closeUpdateDownloadBtn").addEventListener("click", () => {
       $("updateDownloadModal").classList.add("hidden");
@@ -2955,41 +3119,45 @@
     $("locationSearchInput")?.addEventListener("input", renderLocations);
     bindProgressClick($("syncLocationsNowBtn"), "جاري تحديث المواقع...", () => pullState(true));
 
-    $("settlementForm").addEventListener("submit", (event) => {
+    $("settlementForm").addEventListener("submit", (event) => event.preventDefault());
+    $("settlementForm").addEventListener("input", updateSettlementTotals);
+    $("addSettlementPoundsBtn")?.addEventListener("click", () => addCombinedCustodyRow("settlementPoundsItems", "pounds"));
+    $("addSettlementCardsBtn")?.addEventListener("click", () => addCombinedCustodyRow("settlementCardsItems", "cards"));
+    bindProgressClick($("addSettlementCashBtn"), "جاري إضافة مبلغ العهدة...", () => {
+      const amount = Number($("settlementNewCashInput").value);
+      if (!Number.isFinite(amount) || amount <= 0) return showToast("أدخل مبلغًا صحيحًا لإضافته للعهدة.", "warning");
+      const current = Number($("settlementReceivedToday").value || 0);
+      $("settlementReceivedToday").value = (current + amount).toFixed(2);
+      $("settlementNewCashInput").value = "";
+      updateSettlementTotals();
+      showToast("تمت إضافة المبلغ؛ سيُحفظ الرصيد عند مشاركة التفاصيل.", "success");
+    });
+    $("settlementRepSelect")?.addEventListener("change", applyRememberedCustodyBalance);
+    bindProgressClick($("shareSettlementBtn"), "جاري تجهيز مشاركة العهدة...", shareCombinedCustody);
+
+    $("dailySettlementForm")?.addEventListener("input", updateDailySettlementTotals);
+    $("dailySettlementForm")?.addEventListener("submit", (event) => {
       event.preventDefault();
-      const form = event.currentTarget;
-      withButtonProgress($("saveSettlementBtn") || form.querySelector('button[type="submit"]'), "جاري حفظ التسوية...", async () => {
+      withButtonProgress($("saveDailySettlementBtn"), "جاري حفظ التسوية...", async () => {
         if (!state.user) return openLogin();
         try {
-          const settlement = collectSettlementForm();
-          const ok = await enqueueMutation("add_settlement", settlement);
-          if (ok) {
-            const remaining = settlement.receivedToday + settlement.priorBalance -
-              settlement.expenses.reduce((sum, expense) => sum + expense.amount + expense.gratuity, 0);
-            writeCustodyBalance(settlement.repPhone, remaining);
-            state.custodyBalances = { ...(state.custodyBalances || {}), [normalizePhone(settlement.repPhone)]: remaining };
-            $("settlementPriorBalance").value = remaining.toFixed(2);
-            $("settlementExpenses").innerHTML = "";
-            $("settlementPoundsItems").innerHTML = "";
-            $("settlementCardsItems").innerHTML = "";
-            addCombinedCustodyRow("settlementPoundsItems", "pounds");
-            addCombinedCustodyRow("settlementCardsItems", "cards");
-            updateSettlementTotals();
-            renderSettlements();
-          }
+          const settlement = collectDailySettlementForm();
+          if (!enqueueMutation("add_settlement", settlement)) return;
+          $("dailySettlementExpenses").innerHTML = "";
+          addSettlementExpenseRow("", "", "", "other", "dailySettlementExpenses");
+          $("dailySettlementPriorBalance").value = "0";
+          $("dailySettlementReceivedToday").value = "0";
+          $("dailySettlementDate").value = todayDateString();
+          updateDailySettlementTotals();
+          renderSettlements();
         } catch (error) {
           showToast(error.message || "راجع بيانات التسوية.", "warning", 6000);
         }
       });
     });
-    $("settlementForm").addEventListener("input", updateSettlementTotals);
-    $("addSettlementPoundsBtn")?.addEventListener("click", () => addCombinedCustodyRow("settlementPoundsItems", "pounds"));
-    $("addSettlementCardsBtn")?.addEventListener("click", () => addCombinedCustodyRow("settlementCardsItems", "cards"));
-    $("addSettlementExpenseBtn").addEventListener("click", () => addSettlementExpenseRow("", "", "", "other"));
-    $("addPoundsSettlementBtn")?.addEventListener("click", () => addSettlementExpenseRow("", "", "", "pounds"));
-    $("addCardsSettlementBtn")?.addEventListener("click", () => addSettlementExpenseRow("", "", "", "cards"));
-    $("settlementRepSelect")?.addEventListener("change", applyRememberedCustodyBalance);
-    bindProgressClick($("shareSettlementBtn"), "جاري تجهيز مشاركة العهدة...", shareCombinedCustody);
+    $("addDailySettlementExpenseBtn")?.addEventListener("click", () =>
+      addSettlementExpenseRow("", "", "", "other", "dailySettlementExpenses"));
+    bindProgressClick($("shareDailySettlementBtn"), "جاري تجهيز المشاركة...", shareDailySettlement);
 
     ["pounds", "cards"].forEach((type) => {
       $(`${type}Items`)?.addEventListener("input", () => updateCustodyTotals(type));
@@ -3039,66 +3207,25 @@
       });
     });
 
-    $("closeDayForm")?.addEventListener("submit", async (event) => {
-      event.preventDefault();
+    $("closeDayForm")?.addEventListener("submit", (event) => event.preventDefault());
+    bindProgressClick($("shareCloseDayBtn"), "جاري تسجيل التقفيل وتجهيز المشاركة...", async () => {
       if (!state.user) return openLogin();
-      const button = $("saveCloseDayBtn");
-      await withButtonProgress(button, "جاري حفظ التقفيل...", async () => {
-        const date = $("closeDayDate")?.value;
-        const client = $("closeDayClient")?.value.trim();
-        const receivedQty = $("closeDayReceivedQty")?.value.trim();
-        const orderQty = $("closeDayOrderQty")?.value.trim();
-        const vehicle = $("closeDayVehicle")?.value.trim();
-        if (!date || !client || receivedQty === "" || orderQty === "" || !vehicle) {
-          showToast("أكمل التاريخ واسم العميل والكميات وعربية المنسوب.", "warning");
-          return;
-        }
-        if (![Number(receivedQty), Number(orderQty)].every((quantity) => Number.isFinite(quantity) && quantity >= 0)) {
-          showToast("أدخل كميتي المستلم والنازل في الأوردر كأرقام صحيحة غير سالبة.", "warning");
-          return;
-        }
-        try {
-          const repPhone = isAdmin() ? $("closeDayRepSelect")?.value : state.user.phone;
-          const rep = state.accounts.find((account) => normalizePhone(account.phone) === normalizePhone(repPhone));
-          const record = {
-            id: `close_${newRequestId()}`,
-            date,
-            client,
-            receivedQty: Number(receivedQty),
-            orderQty: Number(orderQty),
-            vehicle,
-            repPhone: normalizePhone(repPhone),
-            repName: rep?.name || state.user.name,
-            ownerPhone: normalizePhone(repPhone),
-            createdAt: new Date().toISOString()
-          };
-          if (!enqueueMutation("add_close_day", record)) return;
-          const records = readCloseDayRecords();
-          records.unshift(record);
-          if (!writeCloseDayRecords(records.slice(0, 100))) return;
-          renderCloseDayRecords();
-          renderCloseDayReport();
-          renderSmartAlerts();
-          showToast("تم حفظ بيانات التقفيل فقط؛ صورة الفاتورة لم تُحفظ وستبقى للمشاركة.", "success", 5000);
-        } catch (error) {
-          showToast(error.message || "تعذر حفظ تقفيل اليوم.", "error", 7000);
-        }
-      });
-    });
-    bindProgressClick($("shareCloseDayBtn"), "جاري تجهيز المشاركة...", async () => {
-      const record = {
-        date: $("closeDayDate")?.value,
-        client: $("closeDayClient")?.value.trim(),
-        receivedQty: $("closeDayReceivedQty")?.value,
-        orderQty: $("closeDayOrderQty")?.value,
-        vehicle: $("closeDayVehicle")?.value.trim(),
-        images: await prepareCloseDayImages($("closeDayImages")?.files)
-      };
-      if (!record.date || !record.client || record.receivedQty === "" || record.orderQty === "" || !record.vehicle) {
-        showToast("أكمل بيانات التقفيل قبل المشاركة.", "warning");
+      const record = collectCloseDayForm();
+      const images = await prepareCloseDayImages($("closeDayImages")?.files);
+      const previousRecords = readCloseDayRecords();
+      if (!writeCloseDayRecords([record, ...previousRecords].slice(0, 100))) return;
+      if (!enqueueMutation("add_close_day", record)) {
+        writeCloseDayRecords(previousRecords);
         return;
       }
-      await shareCloseDayRecord(record);
+      $("closeDayForm").reset();
+      $("closeDayDate").value = todayDateString();
+      $("closeDayImages").value = "";
+      renderCloseDayRecords();
+      renderCloseDayReport();
+      renderSmartAlerts();
+      await shareCloseDayRecord({ ...record, images });
+      showToast("تم تسجيل التقفيل. الصور للمشاركة فقط ولا تُحفظ في السجلات.", "success", 5000);
     });
     $("closeDayReportDate")?.addEventListener("change", renderCloseDayReport);
     $("clearCloseDaysBtn")?.addEventListener("click", () => {
@@ -3155,14 +3282,17 @@
     $("tripDate").value = todayDate;
     $("extraDayDate").value = todayDate;
     $("settlementDate").value = todayDate;
+    $("dailySettlementDate").value = todayDate;
     if ($("closeDayDate")) $("closeDayDate").value = todayDate;
     if ($("closeDayReportDate")) $("closeDayReportDate").value = todayDate;
     if ($("poundsDate")) $("poundsDate").value = todayDate;
     if ($("cardsDate")) $("cardsDate").value = todayDate;
     $("summaryMonthInput").value = todayDate.slice(0, 7);
-    addSettlementExpenseRow();
+    addSettlementExpenseRow("", "", "", "other", "dailySettlementExpenses");
     addCombinedCustodyRow("settlementPoundsItems", "pounds");
     addCombinedCustodyRow("settlementCardsItems", "cards");
+    updateSettlementTotals();
+    updateDailySettlementTotals();
     addCustodyItemRow("pounds");
     addCustodyItemRow("cards");
     $("summaryMonthInput").addEventListener("change", async () => {
@@ -3183,6 +3313,7 @@
   }
 
   function init() {
+    loadThemeMode();
     clearLegacySavedAnalyses();
     readCachedState();
     readMutationQueue();

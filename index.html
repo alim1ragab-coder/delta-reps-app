@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#6b102e">
+  <meta name="theme-color" content="#0f766e">
   <meta name="description" content="إدارة حركة TAGADDOD والرحلات وبدل السفر وأيام العمل الإضافية وتحليل عينات الزيت ومواقع العملاء">
   <title>مشغلي الحركة | TAGADDOD</title>
   <link rel="icon" href="icon.png" type="image/png">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="styles.css?v=tagaddod-v10">
+  <link rel="stylesheet" href="styles.css?v=tagaddod-v14">
 </head>
 <body>
   <div id="appSplash" class="app-splash" role="dialog" aria-label="شاشة بدء التطبيق">
@@ -59,6 +59,10 @@
       <button id="checkUpdateBtn" class="secondary" type="button" aria-label="فحص إصدار التطبيق" title="فحص إصدار التطبيق">
         <span class="header-button-icon" aria-hidden="true">↻</span>
         <span class="header-button-label">الإصدار</span>
+      </button>
+      <button id="themeToggleBtn" class="secondary theme-toggle-button" type="button" aria-label="تفعيل الوضع الليلي" aria-pressed="false" title="تفعيل الوضع الليلي">
+        <span class="theme-toggle-icon" aria-hidden="true">🌙</span>
+        <span id="themeToggleLabel" class="theme-toggle-label">الوضع الليلي</span>
       </button>
       <button id="openLoginFromSamplesBtn" class="secondary" type="button">تسجيل الدخول</button>
       <button id="openChangePassBtn" class="secondary hidden" type="button">حسابي</button>
@@ -128,17 +132,18 @@
 
       <nav id="appTabs" class="tabs hidden" aria-label="أقسام التطبيق">
         <button class="tab-btn active" data-tab="homeTab" type="button"><span class="tab-btn-icon" aria-hidden="true">🏠</span><span class="tab-btn-label">القائمة الرئيسية</span></button>
-        <button class="tab-btn" data-tab="closeDayTab" type="button"><span class="tab-btn-icon" aria-hidden="true">✅</span><span class="tab-btn-label">تقفيل اليوم</span></button>
-        <button class="tab-btn" data-tab="settlementTab" type="button"><span class="tab-btn-icon" aria-hidden="true">💼</span><span class="tab-btn-label">تسوية العهدة</span></button>
         <button class="tab-btn" data-tab="analysisTab" type="button"><span class="tab-btn-icon" aria-hidden="true">🧪</span><span class="tab-btn-label">تحليل العينات</span></button>
         <button class="tab-btn" data-tab="newTripTab" type="button"><span class="tab-btn-icon" aria-hidden="true">🛣️</span><span class="tab-btn-label">تسجيل بدل السفر</span></button>
-        <button class="tab-btn" data-tab="extraDayTab" type="button"><span class="tab-btn-icon" aria-hidden="true">➕</span><span class="tab-btn-label">تسجيل يوم عمل إضافي</span></button>
+        <button class="tab-btn" data-tab="closeDayTab" type="button"><span class="tab-btn-icon" aria-hidden="true">✅</span><span class="tab-btn-label">تقفيل اليوم</span></button>
+        <button class="tab-btn" data-tab="custodyTab" type="button"><span class="tab-btn-icon" aria-hidden="true">💳</span><span class="tab-btn-label">عهدة البسكول والكارتات</span></button>
         <button class="tab-btn" data-tab="locationsTab" type="button"><span class="tab-btn-icon" aria-hidden="true">📍</span><span class="tab-btn-label">مواقع العملاء</span></button>
+        <button class="tab-btn" data-tab="extraDayTab" type="button"><span class="tab-btn-icon" aria-hidden="true">➕</span><span class="tab-btn-label">تسجيل يوم عمل إضافي</span></button>
         <button class="tab-btn" data-tab="recordsTab" type="button">
           <span class="tab-btn-icon" aria-hidden="true">📋</span>
           <span class="tab-btn-label">السجلات</span>
           <span id="recordsTabBadge" class="nav-badge hidden" aria-label="طلبات بانتظار المراجعة">0</span>
         </button>
+        <button class="tab-btn" data-tab="settlementTab" type="button"><span class="tab-btn-icon" aria-hidden="true">💼</span><span class="tab-btn-label">تسوية العهدة</span></button>
         <button class="tab-btn admin-only hidden" data-tab="adminTab" type="button"><span class="tab-btn-icon" aria-hidden="true">⚙️</span><span class="tab-btn-label">إدارة النظام</span></button>
       </nav>
 
@@ -147,20 +152,11 @@
           <div class="home-launcher-head">
             <img class="home-launcher-logo" src="logo.png" alt="TAGADDOD Fleet Operations">
             <span class="home-launcher-kicker">خدماتك اليومية في مكان واحد</span>
-            <h2>القائمة الرئيسية</h2>
-            <p class="muted">اختر القسم المطلوب للدخول إليه مباشرة</p>
+            <h2>لوحة المهام اليومية</h2>
+            <p class="muted">تابع مهام اليوم وسجّل العمليات بسهولة</p>
           </div>
+          <div id="smartAlerts" class="smart-alerts" aria-live="polite"></div>
           <div class="home-grid">
-            <button class="home-tile" type="button" data-open-tab="closeDayTab">
-              <div class="home-tile-top">
-                <span class="home-tile-icon" aria-hidden="true">✅</span>
-                <span class="home-tile-pill">تقفيل يومي</span>
-              </div>
-              <strong class="home-tile-title">تقفيل اليوم</strong>
-              <span class="home-tile-desc">تسجيل العميل والكميات وعربية النقل وصورة الفاتورة</span>
-              <span class="home-tile-cta">▶ تسجيل التقفيل</span>
-            </button>
-
             <button class="home-tile" type="button" data-open-tab="analysisTab">
               <div class="home-tile-top">
                 <span class="home-tile-icon" aria-hidden="true">🧪</span>
@@ -178,6 +174,36 @@
               </div>
               <strong class="home-tile-title">تسجيل بدل السفر</strong>
               <span class="home-tile-desc">إضافة رحلة جديدة وتسجيل المكان والعميل وبدل السفر</span>
+              <span class="home-tile-cta">▶ تسجيل بدل السفر</span>
+            </button>
+
+            <button class="home-tile" type="button" data-open-tab="closeDayTab">
+              <div class="home-tile-top">
+                <span class="home-tile-icon" aria-hidden="true">✅</span>
+                <span class="home-tile-pill">تقفيل يومي</span>
+              </div>
+              <strong class="home-tile-title">تقفيل اليوم</strong>
+              <span class="home-tile-desc">تسجيل العميل والكميات وعربية النقل وصورة الفاتورة</span>
+              <span class="home-tile-cta">▶ تسجيل التقفيل</span>
+            </button>
+
+            <button class="home-tile" type="button" data-open-tab="custodyTab">
+              <div class="home-tile-top">
+                <span class="home-tile-icon" aria-hidden="true">💳</span>
+                <span class="home-tile-pill">عهدة</span>
+              </div>
+              <strong class="home-tile-title">عهدة البسكول والكارتات</strong>
+              <span class="home-tile-desc">تسجيل مبالغ البسكول والكارتات ومتابعة الرصيد المتبقي</span>
+              <span class="home-tile-cta">▶ فتح العهدة</span>
+            </button>
+
+            <button class="home-tile" type="button" data-open-tab="locationsTab">
+              <div class="home-tile-top">
+                <span class="home-tile-icon" aria-hidden="true">📍</span>
+                <span class="home-tile-pill">خرائط</span>
+              </div>
+              <strong class="home-tile-title">مواقع العملاء</strong>
+              <span class="home-tile-desc">حفظ واستعراض مواقع GPS العملاء لتسهيل وصول أي مندوب</span>
               <span class="home-tile-cta">▶ دخول القسم</span>
             </button>
 
@@ -191,36 +217,6 @@
               <span class="home-tile-cta">▶ دخول القسم</span>
             </button>
 
-            <button class="home-tile" type="button" data-open-tab="locationsTab">
-              <div class="home-tile-top">
-                <span class="home-tile-icon" aria-hidden="true">📍</span>
-                <span class="home-tile-pill">خرائط</span>
-              </div>
-              <strong class="home-tile-title">مواقع العملاء</strong>
-              <span class="home-tile-desc">حفظ واستعراض مواقع GPS العملاء لتسهيل وصول أي مندوب</span>
-              <span class="home-tile-cta">▶ دخول القسم</span>
-            </button>
-
-            <button class="home-tile" type="button" data-open-tab="settlementTab">
-              <div class="home-tile-top">
-                <span class="home-tile-icon" aria-hidden="true">💼</span>
-                <span class="home-tile-pill">عهدة</span>
-              </div>
-              <strong class="home-tile-title">تسوية العهدة</strong>
-              <span class="home-tile-desc">حساب العهدة والمصروفات والإكراميات والمتبقي ومشاركة الصورة</span>
-              <span class="home-tile-cta">▶ دخول القسم</span>
-            </button>
-
-            <button class="home-tile" type="button" data-open-tab="settlementTab">
-              <div class="home-tile-top">
-                <span class="home-tile-icon" aria-hidden="true">💵</span>
-                <span class="home-tile-pill">بسكول</span>
-              </div>
-              <strong class="home-tile-title">عهدة البسكول والكارتات</strong>
-              <span class="home-tile-desc">بسكول وكارتات في خانة واحدة مع العهده السابقه والرصيد المتبقي والصور</span>
-              <span class="home-tile-cta">▶ فتح العهدة</span>
-            </button>
-
             <button class="home-tile" type="button" data-open-tab="recordsTab">
               <span id="recordsHomeBadge" class="tile-alert-badge hidden" aria-label="أيام إضافية بانتظار المراجعة">0</span>
               <div class="home-tile-top">
@@ -229,6 +225,16 @@
               </div>
               <strong class="home-tile-title">السجلات</strong>
               <span class="home-tile-desc">اختيار سجل بدل السفر أو الأيام الإضافية لعرض كل سجل بشكل مستقل</span>
+              <span class="home-tile-cta">▶ دخول القسم</span>
+            </button>
+
+            <button class="home-tile" type="button" data-open-tab="settlementTab">
+              <div class="home-tile-top">
+                <span class="home-tile-icon" aria-hidden="true">💼</span>
+                <span class="home-tile-pill">مصروفات</span>
+              </div>
+              <strong class="home-tile-title">تسوية العهدة</strong>
+              <span class="home-tile-desc">تسجيل المصروفات والإكراميات ومشاركة تفاصيل التسوية</span>
               <span class="home-tile-cta">▶ دخول القسم</span>
             </button>
 
@@ -242,7 +248,6 @@
               <span class="home-tile-cta">▶ دخول الإدارة</span>
             </button>
           </div>
-          <div id="smartAlerts" class="smart-alerts" aria-live="polite"></div>
         </div>
       </section>
 
@@ -252,18 +257,17 @@
         </div>
         <div class="panel close-day-panel">
           <h2>تقفيل اليوم</h2>
-          <p class="muted">تُحفظ بيانات التقفيل دون صور في Google Sheets، وتظل صور الفاتورة على جهازك للمشاركة فقط.</p>
+          <p class="muted">تُحفظ بيانات التقفيل في Google Sheets عند المشاركة؛ صور الفاتورة للمشاركة فقط ولا تُحفظ في السجلات.</p>
           <form id="closeDayForm" class="form-grid close-day-form">
             <label>التاريخ<input id="closeDayDate" type="date" required></label>
             <label id="closeDayRepLabel" class="admin-only hidden">اسم المندوب<select id="closeDayRepSelect"></select></label>
-            <label>اسم العميل<input id="closeDayClient" type="text" list="savedClientsList" required placeholder="اسم العميل"></label>
-            <label>الكميه المستلمه (باند)<input id="closeDayReceivedQty" type="number" min="0" step="1" required inputmode="numeric"></label>
-            <label>الكميه النازله في الأوردر (باند)<input id="closeDayOrderQty" type="number" min="0" step="1" required inputmode="numeric"></label>
-            <label>عربيه المنسوب (رقم / اسم العربيه)<input id="closeDayVehicle" type="text" required placeholder="رقم أو اسم العربيه"></label>
+            <label>اسم التاجر<input id="closeDayClient" type="text" list="savedClientsList" required placeholder="اسم التاجر"></label>
+            <label>الكمية المستلمة<input id="closeDayReceivedQty" type="number" min="0" step="1" required inputmode="numeric"></label>
+            <label>الكمية النازلة في الأوردر<input id="closeDayOrderQty" type="number" min="0" step="1" required inputmode="numeric"></label>
+            <label>العربية<input id="closeDayVehicle" type="text" required placeholder="اسم أو رقم العربية"></label>
             <label class="close-day-images">صور الفاتورة (يمكن اختيار أكثر من صورة)<input id="closeDayImages" type="file" accept="image/*" multiple></label>
             <div class="actions-row close-day-actions">
-              <button id="saveCloseDayBtn" class="primary" type="submit">حفظ التقفيل</button>
-              <button id="shareCloseDayBtn" class="secondary" type="button">مشاركة التفاصيل</button>
+              <button id="shareCloseDayBtn" class="primary" type="button">تسجيل التقفيل ومشاركة التفاصيل والصور</button>
             </div>
           </form>
         </div>
@@ -275,13 +279,13 @@
           <div id="closeDayRecords" class="close-day-records"></div>
         </div>
         <div class="panel admin-only hidden">
-          <div class="panel-head">
+          <div class="panel-head close-day-report-head">
             <h2>تقفيلات اليوم حسب التاريخ</h2>
             <label>اختر اليوم<input id="closeDayReportDate" type="date"></label>
           </div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>التاريخ</th><th>المندوب</th><th>العميل</th><th>الكمية المستلمة</th><th>كمية الأوردر</th><th>العربية</th></tr></thead>
+          <div class="table-wrap close-day-report-wrap">
+            <table class="close-day-report-table">
+              <thead><tr><th>التاريخ</th><th>المندوب</th><th>التاجر</th><th>الكمية النازلة في الأوردر</th><th>الكمية المستلمة</th><th>العربية</th></tr></thead>
               <tbody id="closeDayReportBody"></tbody>
             </table>
           </div>
@@ -586,17 +590,22 @@
         </section>
       </section>
 
-      <section id="settlementTab" class="tab-panel">
+      <section id="custodyTab" class="tab-panel">
         <div class="section-back-bar">
           <button class="secondary back-to-home-btn" type="button">← القائمة الرئيسية</button>
         </div>
         <div class="panel">
-          <h2>تسوية العهدة - البسكول والكارتات</h2>
-          <p class="muted">العهدة السابقة والخصومات الخاصة بالبسكول والكارتات في خانة واحدة، مع تذكر الرصيد المتبقي للمندوب.</p>
+          <h2>عهدة البسكول والكارتات</h2>
+          <p class="muted">أضف مبلغ العهدة، ثم سجّل كل بسكول أو كارتات للتاجر. يُخصم الإجمالي من الرصيد، ويُحفظ المتبقي للمرة القادمة عند المشاركة.</p>
           <form id="settlementForm" class="form-grid combined-custody-form">
-            <label>التاريخ<input id="settlementDate" type="date" required></label>
             <label id="settlementRepLabel">اسم المندوب<select id="settlementRepSelect" required></select></label>
-            <label>العهده السابقه (جنيه)<input id="settlementPriorBalance" type="number" min="0" step="0.01" value="0" inputmode="decimal"></label>
+            <label>التاريخ<input id="settlementDate" type="date" required></label>
+            <div class="custody-cash-entry">
+              <label>المبلغ المراد إضافته للعهدة (جنيه)<input id="settlementNewCashInput" type="number" min="0.01" step="0.01" value="" inputmode="decimal" placeholder="0.00"></label>
+              <button id="addSettlementCashBtn" class="secondary" type="button">+ إضافة عهدة</button>
+            </div>
+            <label>إجمالي المبلغ المضاف (جنيه)<input id="settlementReceivedToday" type="number" min="0" step="0.01" value="0" readonly></label>
+            <label>الرصيد السابق المحفوظ (جنيه)<input id="settlementPriorBalance" type="number" min="0" step="0.01" value="0" readonly></label>
 
             <div class="custody-items-field">
               <div class="panel-head"><h3>البسكول</h3></div>
@@ -612,24 +621,46 @@
 
             <div class="settlement-totals" aria-live="polite">
               <div><span>العهده السابقه</span><strong id="custodyPriorTotal">0.00 جنيه</strong></div>
+              <div><span>الرصيد المتاح</span><strong id="custodyCashAvailable">0.00 جنيه</strong></div>
               <div><span>إجمالي البسكول</span><strong id="custodyPoundsTotal">0.00 جنيه</strong></div>
               <div><span>إجمالي الكارتات</span><strong id="custodyCardsTotal">0.00 جنيه</strong></div>
               <div><span>الباقي مع المندوب</span><strong id="custodyRemaining">0.00 جنيه</strong></div>
             </div>
 
             <div class="actions-row settlement-actions">
-              <button id="saveSettlementBtn" class="primary" type="submit">حفظ العهده</button>
               <button id="shareSettlementBtn" class="secondary" type="button">مشاركة التفاصيل والصور</button>
             </div>
+          </form>
+        </div>
+      </section>
 
-            <div class="settlement-expenses-field hidden">
-              <div class="panel-head">
-                <h3>المبالغ المصروفة</h3>
-              </div>
-              <div id="settlementExpenses" class="settlement-expenses"></div>
+      <section id="settlementTab" class="tab-panel">
+        <div class="section-back-bar">
+          <button class="secondary back-to-home-btn" type="button">← القائمة الرئيسية</button>
+        </div>
+        <div class="panel">
+          <h2>تسوية العهدة</h2>
+          <p class="muted">سجّل المبالغ المستلمة والمصروفات والإكراميات. هذا القسم مستقل عن عهدة البسكول والكارتات.</p>
+          <form id="dailySettlementForm" class="form-grid">
+            <label>التاريخ<input id="dailySettlementDate" type="date" required></label>
+            <label>اسم المندوب<select id="dailySettlementRepSelect" required></select></label>
+            <label>الرصيد السابق (جنيه)<input id="dailySettlementPriorBalance" type="number" min="0" step="0.01" value="0" inputmode="decimal"></label>
+            <label>المبلغ المستلم اليوم (جنيه)<input id="dailySettlementReceivedToday" type="number" min="0" step="0.01" value="0" inputmode="decimal"></label>
+            <div class="settlement-expenses-field">
+              <div class="panel-head"><h3>المصروفات</h3></div>
+              <div id="dailySettlementExpenses" class="settlement-expenses"></div>
               <div class="settlement-add-expense-wrap">
-                <button id="addSettlementExpenseBtn" class="secondary" type="button">+ إضافة مصروف آخر</button>
+                <button id="addDailySettlementExpenseBtn" class="secondary" type="button">+ إضافة مصروف</button>
               </div>
+            </div>
+            <div class="settlement-totals" aria-live="polite">
+              <div><span>إجمالي المتاح</span><strong id="dailySettlementAvailable">0.00 جنيه</strong></div>
+              <div><span>إجمالي المصروف</span><strong id="dailySettlementSpent">0.00 جنيه</strong></div>
+              <div><span>المتبقي</span><strong id="dailySettlementRemaining">0.00 جنيه</strong></div>
+            </div>
+            <div class="actions-row settlement-actions">
+              <button id="saveDailySettlementBtn" class="primary" type="submit">حفظ تسوية العهدة</button>
+              <button id="shareDailySettlementBtn" class="secondary" type="button">مشاركة التفاصيل والصور</button>
             </div>
           </form>
         </div>
@@ -781,7 +812,7 @@
 
   <footer>Designed &amp; Structured by ALI RAGAB - TAGADDOD</footer>
   <script defer src="analysis.js?v=tagaddod-v4"></script>
-  <script defer src="app.js?v=tagaddod-v15"></script>
+  <script defer src="app.js?v=tagaddod-v18"></script>
   <script>
     (function () {
       const splash = document.getElementById("appSplash");

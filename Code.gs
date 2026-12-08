@@ -23,7 +23,7 @@ const ACCOUNT_HEADERS = ['id','name','phone','role','passwordSalt','passwordHash
 const TRIP_HEADERS = ['id','ownerPhone','repName','timestamp','date','place','client','allowance','createdAt','status','reviewedBy','reviewedAt'];
 const EXTRA_HEADERS = ['id','ownerPhone','repName','timestamp','date','reason','proofUrl','createdAt','status','reviewedBy','reviewedAt'];
 const CLOSE_DAY_HEADERS = ['id','ownerPhone','repName','timestamp','date','client','receivedQty','orderQty','vehicle','createdAt'];
-const SETTLEMENT_HEADERS = ['id','ownerPhone','repName','date','receivedToday','priorBalance','totalCash','expensesJson','spent','remaining','createdAt'];
+const SETTLEMENT_HEADERS = ['id','ownerPhone','repName','date','receivedToday','priorBalance','totalCash','expensesJson','spent','remaining','createdAt','isCustody'];
 const LOCATION_HEADERS = ['id','clientName','place','mapsUrl','lat','lng','notes','createdByPhone','createdByName','createdAt'];
 const SETTING_HEADERS = ['key','value'];
 
@@ -291,7 +291,8 @@ function handleAction_(request) {
         expensesJson:JSON.stringify(expenses),
         spent,
         remaining,
-        createdAt:new Date().toISOString()
+        createdAt:new Date().toISOString(),
+        isCustody:payload.isCustody === true
       };
       getSheet_(CONFIG.SETTLEMENTS_SHEET,SETTLEMENT_HEADERS).appendRow(SETTLEMENT_HEADERS.map(key => settlement[key] === undefined ? '' : settlement[key]));
       if (payload.isCustody === true) setSetting_('custodyBalance_' + owner.phone,remaining);
@@ -499,9 +500,14 @@ function getState_(phone,payload) {
   });
 
   pruneSettlements_();
-  const settlements = getSettlements_()
+  const settlementRecords = getSettlements_()
     .filter(item => admin || normalizePhone_(item.ownerPhone) === user.phone)
-    .sort((a,b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .sort((a,b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  const settlements = settlementRecords
+    .filter(item => !item.isCustody)
+    .slice(0,10);
+  const custodySettlements = settlementRecords
+    .filter(item => item.isCustody)
     .slice(0,10);
 
   return {
@@ -522,6 +528,7 @@ function getState_(phone,payload) {
     pendingExtraCount:pendingExtraDays.length,
     pendingExtraIds:pendingExtraDays.map(t => t.id),
     settlements,
+    custodySettlements,
     closeDays,
     custodyBalances,
     allowance:Number(getSetting_('defaultAllowance',CONFIG.DEFAULT_ALLOWANCE))
@@ -530,7 +537,7 @@ function getState_(phone,payload) {
 
 function ensureSheets_() {
   const scriptCache = CacheService.getScriptCache();
-  if (scriptCache.get('sheets_ready_v3') === '1') return;
+  if (scriptCache.get('sheets_ready_v4') === '1') return;
 
   const ss = getSpreadsheet_();
   const accounts = getSheet_(CONFIG.ACCOUNTS_SHEET,ACCOUNT_HEADERS);
@@ -538,6 +545,7 @@ function ensureSheets_() {
   const extraDays = getSheet_(CONFIG.EXTRA_DAYS_SHEET,EXTRA_HEADERS);
   const closeDays = getSheet_(CONFIG.CLOSE_DAYS_SHEET,CLOSE_DAY_HEADERS);
   const settlements = getSheet_(CONFIG.SETTLEMENTS_SHEET,SETTLEMENT_HEADERS);
+  ensureSettlementCategoryHeader_(settlements);
   const locations = getSheet_(CONFIG.CLIENT_LOCATIONS_SHEET,LOCATION_HEADERS);
   const settings = getSheet_(CONFIG.SETTINGS_SHEET,SETTING_HEADERS);
 
@@ -566,7 +574,24 @@ function ensureSheets_() {
     invalidateCache_('settings');
   }
   migrateJourneysSheet_(ss,trips);
-  scriptCache.put('sheets_ready_v3', '1', 21600);
+  scriptCache.put('sheets_ready_v4', '1', 21600);
+}
+
+function ensureSettlementCategoryHeader_(sheet) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const lastColumn = sheet.getLastColumn();
+    const headers = sheet.getRange(1,1,1,lastColumn).getValues()[0].map(value => String(value || '').trim());
+    if (headers.includes('isCustody')) return;
+    const column = lastColumn + 1;
+    sheet.getRange(1,column).setValue('isCustody')
+      .setFontWeight('bold')
+      .setBackground('#991b1b')
+      .setFontColor('#ffffff');
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function ensureReviewColumns_(sheet,headers) {
@@ -814,6 +839,7 @@ function getSettlements_() {
       throw new Error('تعذر قراءة بنود تسوية محفوظة في Google Sheets.');
     }
     if (!Array.isArray(expenses)) throw new Error('تنسيق بنود تسوية محفوظة غير صحيح.');
+    const isCustody = settlementRowIsCustody_(row,headers,expenses);
     return {
       id:String(row[column('id')] || ''),
       ownerPhone:normalizePhone_(row[column('ownerPhone')]),
@@ -834,29 +860,56 @@ function getSettlements_() {
       })),
       spent:Number(row[column('spent')]) || 0,
       remaining:Number(row[column('remaining')]) || 0,
-      createdAt:String(row[column('createdAt')] || '')
+      createdAt:String(row[column('createdAt')] || ''),
+      isCustody
     };
   });
   return REQ_CACHE_.settlements;
 }
 
+function settlementRowIsCustody_(row,headers,expenses) {
+  const categoryIndex = headers.indexOf('isCustody');
+  if (categoryIndex >= 0 && row[categoryIndex] !== '' && row[categoryIndex] != null) {
+    return String(row[categoryIndex]).toLowerCase() === 'true';
+  }
+  const expenseItems = Array.isArray(expenses) ? expenses : [];
+  if (expenseItems.some(item => item && (item.type === 'pounds' || item.type === 'cards'))) return true;
+  const receivedIndex = headers.indexOf('receivedToday');
+  const spentIndex = headers.indexOf('spent');
+  return expenseItems.length === 0 &&
+    Number(receivedIndex >= 0 ? row[receivedIndex] : 0) > 0 &&
+    Number(spentIndex >= 0 ? row[spentIndex] : 0) === 0;
+}
+
 function pruneSettlements_() {
   const sheet = getSheet_(CONFIG.SETTLEMENTS_SHEET,SETTLEMENT_HEADERS);
   const values = sheet.getDataRange().getValues();
-  if (values.length <= 11) return;
+  if (values.length <= 1) return;
   const headers = values[0].map(value => String(value||'').trim());
   const createdAtIndex = headers.indexOf('createdAt');
-  const records = values.slice(1)
-    .map((row,index) => ({
+  const records = values.slice(1).map((row,index) => {
+    let expenses;
+    try {
+      expenses = JSON.parse(String(row[headers.indexOf('expensesJson')] || '[]'));
+    } catch (error) {
+      throw new Error('تعذر قراءة بنود تسوية محفوظة في Google Sheets.');
+    }
+    if (!Array.isArray(expenses)) throw new Error('تنسيق بنود تسوية محفوظة غير صحيح.');
+    return {
       rowNumber:index + 2,
       id:String(row[0] || ''),
-      createdAt:String(createdAtIndex >= 0 ? row[createdAtIndex] || '' : '')
-    }))
-    .filter(record => record.id)
-    .sort((a,b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
-    .slice(0,10);
+      createdAt:String(createdAtIndex >= 0 ? row[createdAtIndex] || '' : ''),
+      isCustody:settlementRowIsCustody_(row,headers,expenses)
+    };
+  }).filter(record => record.id);
   const keepRows = {};
-  records.forEach(record => { keepRows[record.rowNumber] = true; });
+  [false,true].forEach(isCustody => {
+    records
+      .filter(record => record.isCustody === isCustody)
+      .sort((a,b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+      .slice(0,10)
+      .forEach(record => { keepRows[record.rowNumber] = true; });
+  });
   for (let rowNumber=values.length; rowNumber>=2; rowNumber--) {
     if (!keepRows[rowNumber]) sheet.deleteRow(rowNumber);
   }
