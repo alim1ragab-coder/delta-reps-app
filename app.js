@@ -5,7 +5,7 @@
   const CONFIG = {
     appVersion: "2.1.0",
     updateCheckUrl: "./version.json",
-    sheetUrl: "https://script.google.com/macros/s/AKfycbw_vXsHTMARnT9SlG-QwuBk40FaLme4ezHwIdlZE-ALmbjH1_A_9EnaWjS6VpDc4BGIug/exec",
+    sheetUrl: "https://script.google.com/macros/s/AKfycbw6gXKnRv8uWJzabFqGg4xL6pR9icWhnMZ_7Gx9V9ZcFDL5PueoCKUU7d4Xe8X9iCtc2A/exec",
     xlsxUrl: "https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js",
     sessionKey: "delta_session_token_v5",
     cacheKey: "delta_state_cache_v5",
