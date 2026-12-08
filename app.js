@@ -307,7 +307,7 @@
     const requestId = (stableRequestId || crypto.randomUUID?.() || `req_${Date.now()}_${Math.random().toString(36).slice(2)}`).replace(/[^a-zA-Z0-9_-]/g, "");
     const body = { requestId, action, payload, sessionToken: sessionToken() };
     const controller = new AbortController();
-    const sendTimer = setTimeout(() => controller.abort(), 22000);
+    const sendTimer = setTimeout(() => controller.abort(), 45000);
     try {
       await fetch(CONFIG.sheetUrl, {
         method: "POST",
@@ -316,16 +316,25 @@
         body: JSON.stringify(body),
         signal: controller.signal
       });
-    } catch (error) {
+    } catch {
+      // A timed-out POST may have completed server-side; check its request ID below.
       if (!navigator.onLine) throw new Error("الإنترنت فاصل. افتح الإنترنت الأول وبعد كده سجل.");
-      throw new Error("تعذر تأكيد الاتصال بخدمة التسجيل. راجع سجل الرحلات قبل إعادة المحاولة حتى لا يتكرر التسجيل.");
     } finally {
       clearTimeout(sendTimer);
     }
 
-    for (let attempt = 0; attempt < 26; attempt += 1) {
+    const resultDeadline = Date.now() + 90000;
+    for (let attempt = 0; attempt < 26 && Date.now() < resultDeadline; attempt += 1) {
       if (!navigator.onLine) throw new Error("انقطع الإنترنت قبل تأكيد التسجيل. راجع سجل الرحلات قبل إعادة المحاولة.");
-      const result = await apiGet({ action: "result", requestId }, 6000);
+      let result;
+      try {
+        result = await apiGet({ action: "result", requestId }, 10000);
+      } catch (error) {
+        const transient = /انتهت مهلة الاتصال|تعذر الاتصال بخدمة Google Sheets/.test(error.message || "");
+        if (!transient || attempt === 25 || Date.now() >= resultDeadline) throw error;
+        await sleep(Math.min(1000 + attempt * 250, 3000));
+        continue;
+      }
       if (result && result.pending !== true) {
         if (!result.ok) {
           const error = new Error(result.error || "تعذر تنفيذ العملية.");
@@ -1035,6 +1044,39 @@
     }
   }
 
+  function renderCloseDayReport() {
+    const body = $("closeDayReportBody");
+    if (!body) return;
+    if (!isAdmin()) {
+      body.innerHTML = "";
+      return;
+    }
+    const selectedDate = $("closeDayReportDate")?.value || todayDateString();
+    const recordsById = new Map();
+    const queuedCloseDays = currentUserQueue()
+      .filter((item) => item.action === "add_close_day" && (item.status === "queued" || item.status === "failed"))
+      .map((item) => ({ ...item.payload, ownerPhone: item.userPhone }));
+    [...(state.closeDays || []), ...readCloseDayRecords(), ...queuedCloseDays].forEach((record) => {
+      if (record.date === selectedDate) {
+        recordsById.set(String(record.id || `${record.date}_${record.repPhone}_${record.client}`), record);
+      }
+    });
+    const records = [...recordsById.values()].sort((a, b) =>
+      String(a.repName || "").localeCompare(String(b.repName || ""), "ar") ||
+      String(a.client || "").localeCompare(String(b.client || ""), "ar")
+    );
+    body.innerHTML = records.length ? records.map((record) => `
+      <tr>
+        <td data-label="التاريخ">${escapeHtml(record.date || "")}</td>
+        <td data-label="المندوب">${escapeHtml(record.repName || "")}</td>
+        <td data-label="العميل">${escapeHtml(record.client || "")}</td>
+        <td data-label="الكمية المستلمة">${escapeHtml(record.receivedQty ?? "")}</td>
+        <td data-label="كمية الأوردر">${escapeHtml(record.orderQty ?? "")}</td>
+        <td data-label="العربية">${escapeHtml(record.vehicle || "")}</td>
+      </tr>
+    `).join("") : '<tr><td colspan="6">لا توجد تقفيلات مسجلة في هذا التاريخ.</td></tr>';
+  }
+
   function renderCloseDayRecords() {
     const container = $("closeDayRecords");
     if (!container) return;
@@ -1049,39 +1091,6 @@
     if (!records.length) {
       container.innerHTML = '<p class="muted">لا توجد سجلات تقفيل محفوظة بعد.</p>';
       return;
-    }
-
-    function renderCloseDayReport() {
-      const body = $("closeDayReportBody");
-      if (!body) return;
-      if (!isAdmin()) {
-        body.innerHTML = "";
-        return;
-      }
-      const selectedDate = $("closeDayReportDate")?.value || todayDateString();
-      const recordsById = new Map();
-      const queuedCloseDays = currentUserQueue()
-        .filter((item) => item.action === "add_close_day" && (item.status === "queued" || item.status === "failed"))
-        .map((item) => ({ ...item.payload, ownerPhone: item.userPhone }));
-      [...(state.closeDays || []), ...readCloseDayRecords(), ...queuedCloseDays].forEach((record) => {
-        if (record.date === selectedDate) {
-          recordsById.set(String(record.id || `${record.date}_${record.repPhone}_${record.client}`), record);
-        }
-      });
-      const records = [...recordsById.values()].sort((a, b) =>
-        String(a.repName || "").localeCompare(String(b.repName || ""), "ar") ||
-        String(a.client || "").localeCompare(String(b.client || ""), "ar")
-      );
-      body.innerHTML = records.length ? records.map((record) => `
-        <tr>
-          <td data-label="التاريخ">${escapeHtml(record.date || "")}</td>
-          <td data-label="المندوب">${escapeHtml(record.repName || "")}</td>
-          <td data-label="العميل">${escapeHtml(record.client || "")}</td>
-          <td data-label="الكمية المستلمة">${escapeHtml(record.receivedQty ?? "")}</td>
-          <td data-label="كمية الأوردر">${escapeHtml(record.orderQty ?? "")}</td>
-          <td data-label="العربية">${escapeHtml(record.vehicle || "")}</td>
-        </tr>
-      `).join("") : '<tr><td colspan="6">لا توجد تقفيلات مسجلة في هذا التاريخ.</td></tr>';
     }
     container.innerHTML = records.map((record, index) => `
       <article class="close-day-record">
