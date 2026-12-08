@@ -3,9 +3,9 @@
   "use strict";
 
   const CONFIG = {
-    appVersion: "2.0.0",
+    appVersion: "2.1.0",
     updateCheckUrl: "./version.json",
-    sheetUrl: "https://script.google.com/macros/s/AKfycbzgcRRq4nIQ3sfU6t4VLLfp8Dzvbe6KhsgIbCMWN4t3FYJKtbROhrFMmN2o8hLZZYYMKA/exec",
+    sheetUrl: "https://script.google.com/macros/s/AKfycbw_vXsHTMARnT9SlG-QwuBk40FaLme4ezHwIdlZE-ALmbjH1_A_9EnaWjS6VpDc4BGIug/exec",
     xlsxUrl: "https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js",
     sessionKey: "delta_session_token_v5",
     cacheKey: "delta_state_cache_v5",
@@ -1519,7 +1519,6 @@
 
   function renderDatalists() {
     const placeList = $("savedPlacesList");
-    const clientList = $("savedClientsList");
     const localTrips = queuedLocalRecords("add_trip");
     const localLocs = queuedLocalRecords("add_location");
 
@@ -1532,15 +1531,116 @@
       placeList.innerHTML = [...places].sort((a, b) => a.localeCompare(b, "ar"))
         .map((place) => `<option value="${escapeHtml(place)}">`).join("");
     }
-    if (clientList) {
-      const clients = new Set([
-        ...(state.savedClients || []),
-        ...localTrips.map((t) => String(t.client || "").trim()),
-        ...localLocs.map((l) => String(l.clientName || "").trim())
-      ].filter(Boolean));
-      clientList.innerHTML = [...clients].sort((a, b) => a.localeCompare(b, "ar"))
-        .map((client) => `<option value="${escapeHtml(client)}">`).join("");
+    refreshClientAutocompleteMenus();
+  }
+
+  function getSavedClientNames() {
+    return [...new Set([
+      ...(state.savedClients || []),
+      ...queuedLocalRecords("add_trip").map((trip) => String(trip.client || "").trim()),
+      ...queuedLocalRecords("add_location").map((location) => String(location.clientName || "").trim())
+    ].filter(Boolean))].sort((a, b) => a.localeCompare(b, "ar"));
+  }
+
+  function closeClientAutocomplete(input) {
+    const menu = input.closest(".client-autocomplete")?.querySelector(".client-autocomplete-list");
+    if (!menu) return;
+    menu.classList.add("hidden");
+    menu.classList.remove("opens-up");
+    input.setAttribute("aria-expanded", "false");
+  }
+
+  function updateClientAutocomplete(input) {
+    const wrapper = input.closest(".client-autocomplete");
+    const menu = wrapper?.querySelector(".client-autocomplete-list");
+    if (!wrapper || !menu) return;
+    const query = input.value.trim().toLocaleLowerCase("ar-EG");
+    const matches = getSavedClientNames()
+      .filter((name) => !query || name.toLocaleLowerCase("ar-EG").includes(query))
+      .slice(0, 40);
+    menu.replaceChildren();
+    if (!matches.length) {
+      closeClientAutocomplete(input);
+      return;
     }
+
+    matches.forEach((name) => {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.className = "client-autocomplete-option";
+      option.setAttribute("role", "option");
+      option.textContent = name;
+      option.addEventListener("pointerdown", (event) => event.preventDefault());
+      option.addEventListener("mousedown", (event) => event.preventDefault());
+      option.addEventListener("click", () => {
+        input.value = name;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        closeClientAutocomplete(input);
+        input.focus();
+      });
+      menu.appendChild(option);
+    });
+
+    const viewportHeight = window.visualViewport?.height || window.innerHeight;
+    const rect = wrapper.getBoundingClientRect();
+    const spaceBelow = viewportHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    const opensUp = spaceBelow < 180 && spaceAbove > spaceBelow;
+    menu.classList.toggle("opens-up", opensUp);
+    menu.style.maxHeight = `${Math.max(100, Math.min(220, (opensUp ? spaceAbove : spaceBelow) - 8))}px`;
+    menu.classList.remove("hidden");
+    input.setAttribute("aria-expanded", "true");
+  }
+
+  function bindClientAutocomplete() {
+    document.querySelectorAll(".client-autocomplete input").forEach((input) => {
+      const menu = input.closest(".client-autocomplete").querySelector(".client-autocomplete-list");
+      menu.id = `${input.id}Suggestions`;
+      input.setAttribute("role", "combobox");
+      input.setAttribute("aria-autocomplete", "list");
+      input.setAttribute("aria-controls", menu.id);
+      input.setAttribute("aria-expanded", "false");
+      input.addEventListener("focus", () => updateClientAutocomplete(input));
+      input.addEventListener("input", () => updateClientAutocomplete(input));
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowDown" && !menu.classList.contains("hidden")) {
+          event.preventDefault();
+          menu.querySelector("button")?.focus();
+        } else if (event.key === "Escape") {
+          closeClientAutocomplete(input);
+        }
+      });
+      input.addEventListener("blur", () => window.setTimeout(() => {
+        if (!menu.contains(document.activeElement)) closeClientAutocomplete(input);
+      }, 120));
+      menu.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          closeClientAutocomplete(input);
+          input.focus();
+          return;
+        }
+        if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+        event.preventDefault();
+        const options = [...menu.querySelectorAll("button")];
+        const current = options.indexOf(document.activeElement);
+        const next = event.key === "ArrowDown"
+          ? (current + 1) % options.length
+          : (current - 1 + options.length) % options.length;
+        options[next]?.focus();
+      });
+    });
+    window.visualViewport?.addEventListener("resize", refreshClientAutocompleteMenus);
+    window.visualViewport?.addEventListener("scroll", refreshClientAutocompleteMenus);
+  }
+
+  function refreshClientAutocompleteMenus() {
+    document.querySelectorAll(".client-autocomplete input").forEach((input) => {
+      if (document.activeElement === input && !input.closest(".client-autocomplete").querySelector(".client-autocomplete-list").classList.contains("hidden")) {
+        updateClientAutocomplete(input);
+      }
+    });
   }
 
   function syncTripClientHint() {
@@ -2850,6 +2950,58 @@
     }
   }
 
+  async function exportBackup() {
+    if (!isAdmin()) throw new Error("تصدير النسخة الاحتياطية متاح للمشرف فقط.");
+    if (currentUserQueue().some((item) => item.status === "queued" || item.status === "failed")) {
+      throw new Error("زامن الطلبات المعلّقة على هذا الجهاز قبل تصدير النسخة الاحتياطية.");
+    }
+    const prepared = await apiPost("prepare_backup", {});
+    if (!prepared?.ok || !prepared.backupToken) throw new Error(prepared?.error || "تعذر تجهيز النسخة الاحتياطية.");
+    const response = await apiGet({ action: "download_backup", backupToken: prepared.backupToken }, 60000);
+    if (!response?.ok || !response.backup) throw new Error(response?.error || "تعذر تنزيل النسخة الاحتياطية.");
+
+    const blob = new Blob([JSON.stringify(response.backup, null, 2)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `TAGADDOD_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast("تم تنزيل النسخة الاحتياطية. احتفظ بها في مكان آمن.", "success", 5000);
+  }
+
+  async function importBackupFile(file) {
+    if (!isAdmin()) throw new Error("استيراد النسخة الاحتياطية متاح للمشرف فقط.");
+    let backup;
+    try {
+      backup = JSON.parse(await file.text());
+    } catch {
+      throw new Error("الملف ليس نسخة JSON سليمة.");
+    }
+    if (backup?.format !== "tagaddod-sheets-backup" || backup?.schemaVersion !== 1 || !backup.data) {
+      throw new Error("صيغة النسخة الاحتياطية غير مدعومة.");
+    }
+    const recordCounts = Object.values(backup.data)
+      .filter(Array.isArray)
+      .reduce((sum, records) => sum + records.length, 0);
+    if (!confirm(`سيتم دمج بيانات النسخة (${recordCounts} سجل). لن يتم استبدال البيانات الموجودة. متابعة؟`)) return false;
+    const result = await apiPost("import_backup", backup);
+    if (!result?.ok) throw new Error(result?.error || "تعذر استيراد النسخة الاحتياطية.");
+    const refreshed = await pullState(false);
+    const counts = result.counts || {};
+    const imported = Object.values(counts).reduce((sum, item) => sum + Number(item?.imported || 0), 0);
+    const skipped = Object.values(counts).reduce((sum, item) => sum + Number(item?.skipped || 0), 0);
+    const updated = Object.values(counts).reduce((sum, item) => sum + Number(item?.updated || 0), 0);
+    showToast(
+      refreshed
+        ? `اكتمل الدمج: أُضيف ${imported}، وحُدّث ${updated}، وتُرك ${skipped} موجودًا دون تغيير.`
+        : `تم استيراد البيانات، لكن تعذر تحديث العرض الآن. أُضيف ${imported}، وحُدّث ${updated}، وتُرك ${skipped} دون تغيير.`,
+      refreshed ? "success" : "warning",
+      6000
+    );
+    return true;
+  }
+
   function readProofImage(file) {
     if (!file) return Promise.resolve({ dataUrl: "", name: "", type: "" });
     if (!file.type.startsWith("image/")) return Promise.reject(new Error("صورة الإثبات يجب أن تكون ملف صورة."));
@@ -2994,6 +3146,7 @@
   };
 
   function bindEvents() {
+    bindClientAutocomplete();
     bindProgressClick($("checkUpdateBtn"), "جاري الفحص...", () => checkForAppUpdate(true));
     $("themeToggleBtn")?.addEventListener("click", toggleThemeMode);
     $("retryUpdateDownloadBtn").addEventListener("click", triggerUpdateApkDownload);
@@ -3265,6 +3418,15 @@
     bindProgressClick($("prevTripsPageBtn"), "جاري تحديث الرحلات...", async () => { currentPage -= 1; await pullState(true); });
     bindProgressClick($("nextTripsPageBtn"), "جاري تحديث الرحلات...", async () => { currentPage += 1; await pullState(true); });
     bindProgressClick($("exportExcelBtn"), "جاري تجهيز ملف Excel...", exportExcel);
+    bindProgressClick($("exportBackupBtn"), "جاري تجهيز النسخة الاحتياطية...", exportBackup);
+    $("importBackupBtn")?.addEventListener("click", () => $("importBackupInput")?.click());
+    $("importBackupInput")?.addEventListener("change", (event) => {
+      const input = event.currentTarget;
+      const file = input.files?.[0];
+      if (!file) return;
+      withButtonProgress($("importBackupBtn"), "جاري استيراد البيانات...", () => importBackupFile(file))
+        .finally(() => { input.value = ""; });
+    });
     bindProgressClick($("syncNowBtn"), "جاري تحديث البيانات...", async () => { recordsSyncReady = false; const loaded = await pullState(true); if (loaded) await syncMutationQueue(); });
     bindProgressClick($("retryRecordsSyncBtn"), "جاري إعادة المحاولة...", async () => { await openRecordsAfterSync(); });
     ["extraFromDate","extraToDate"].forEach((id) => $(id).addEventListener("change", () => { extraCurrentPage = 1; renderExtraDays(); }));

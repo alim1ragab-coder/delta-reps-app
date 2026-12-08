@@ -497,6 +497,57 @@ input, select {
   color: var(--ink);
 }
 
+.client-autocomplete {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.client-autocomplete-list {
+  position: absolute;
+  z-index: 1200;
+  inset-inline: 0;
+  top: calc(100% + 4px);
+  max-height: min(220px, 34vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 10px 24px rgba(23, 38, 61, 0.18);
+}
+
+.client-autocomplete-list.opens-up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.client-autocomplete-option {
+  display: block;
+  width: 100%;
+  padding: 11px 13px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.client-autocomplete-option:last-child {
+  border-bottom: 0;
+}
+
+.client-autocomplete-option:hover,
+.client-autocomplete-option:focus-visible {
+  background: var(--brand-soft);
+  outline: none;
+}
+
 input[type="file"] {
   padding: 7px 10px;
   background: #fff;
@@ -2118,6 +2169,67 @@ footer {
     padding: 8px 6px;
     font-size: 12px;
   }
+
+  .trip-horizontal-wrap {
+    overflow: visible;
+    border: 0;
+  }
+
+  .trip-records-table,
+  .trip-records-table tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    background: transparent;
+  }
+
+  .trip-records-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+
+  .trip-records-table tbody {
+    display: grid;
+    gap: 10px;
+  }
+
+  .trip-records-table tr {
+    display: grid;
+    padding: 7px 12px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: 0 5px 14px rgba(23, 38, 61, 0.06);
+  }
+
+  .trip-records-table td {
+    display: grid;
+    grid-template-columns: minmax(100px, 38%) minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .trip-records-table td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-weight: 700;
+  }
+
+  .trip-records-table td:last-child {
+    display: flex;
+    justify-content: flex-start;
+  }
+
+  .trip-records-table td:last-child::before {
+    align-self: center;
+  }
+
 }
 
 .topbar {
@@ -2801,6 +2913,11 @@ body.dark-mode:not(.analysis-view) textarea {
   border-color: #2a4b55;
   background: #0a1a22;
   color: #e8f1f2;
+}
+
+body.dark-mode:not(.analysis-view) .client-autocomplete-list {
+  border-color: var(--line);
+  background: var(--surface);
 }
 
 body.dark-mode:not(.analysis-view) input::placeholder,

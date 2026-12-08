@@ -26,6 +26,8 @@ const CLOSE_DAY_HEADERS = ['id','ownerPhone','repName','timestamp','date','clien
 const SETTLEMENT_HEADERS = ['id','ownerPhone','repName','date','receivedToday','priorBalance','totalCash','expensesJson','spent','remaining','createdAt','isCustody'];
 const LOCATION_HEADERS = ['id','clientName','place','mapsUrl','lat','lng','notes','createdByPhone','createdByName','createdAt'];
 const SETTING_HEADERS = ['key','value'];
+const BACKUP_FORMAT = 'tagaddod-sheets-backup';
+const BACKUP_SCHEMA_VERSION = 1;
 
 let REQ_CACHE_ = {};
 
@@ -42,7 +44,9 @@ function doGet(e) {
   const p = (e && e.parameter) || {};
   let result;
   try {
-    result = p.action === 'result' ? readCachedResult_(p.requestId) : {ok:false,error:'طلب غير معروف.'};
+    if (p.action === 'result') result = readCachedResult_(p.requestId);
+    else if (p.action === 'download_backup') result = downloadBackup_(p.backupToken);
+    else result = {ok:false,error:'طلب غير معروف.'};
   } catch (err) {
     result = {ok:false,error:String(err && err.message ? err.message : err)};
   }
@@ -86,6 +90,15 @@ function handleAction_(request) {
   const actor = findAccountByPhone_(session.phone);
   if (!actor) throw new Error('الحساب غير موجود.');
   const admin = isAdmin_(actor);
+
+  if (action === 'prepare_backup') {
+    requireAdmin_(admin);
+    return {ok:true,backupToken:createBackupDownload_()};
+  }
+  if (action === 'import_backup') {
+    requireAdmin_(admin);
+    return {ok:true,counts:importBackup_(payload)};
+  }
 
   if (action === 'get_state') return {ok:true,data:getState_(session.phone,payload)};
   if (action === 'list_trips') {
@@ -913,6 +926,317 @@ function pruneSettlements_() {
   for (let rowNumber=values.length; rowNumber>=2; rowNumber--) {
     if (!keepRows[rowNumber]) sheet.deleteRow(rowNumber);
   }
+}
+
+function createBackupDownload_() {
+  cleanupExpiredBackupFiles_();
+  const backup = {
+    format:BACKUP_FORMAT,
+    schemaVersion:BACKUP_SCHEMA_VERSION,
+    exportedAt:new Date().toISOString(),
+    data:{
+      accounts:readBackupSheet_(CONFIG.ACCOUNTS_SHEET,ACCOUNT_HEADERS,'phone').map(account => ({
+        ...account,
+        role:isAdmin_({phone:account.phone,role:account.role}) ? 'admin' : 'rep'
+      })),
+      trips:readBackupSheet_(CONFIG.TRIPS_SHEET,TRIP_HEADERS,'id'),
+      extraDays:readBackupSheet_(CONFIG.EXTRA_DAYS_SHEET,EXTRA_HEADERS,'id'),
+      closeDays:readBackupSheet_(CONFIG.CLOSE_DAYS_SHEET,CLOSE_DAY_HEADERS,'id'),
+      settlements:readBackupSheet_(CONFIG.SETTLEMENTS_SHEET,SETTLEMENT_HEADERS,'id'),
+      clientLocations:readBackupSheet_(CONFIG.CLIENT_LOCATIONS_SHEET,LOCATION_HEADERS,'id'),
+      settings:readBackupSheet_(CONFIG.SETTINGS_SHEET,SETTING_HEADERS,'key')
+    }
+  };
+  const file = DriveApp.createFile(
+    'TAGADDOD_backup_' + Utilities.formatDate(new Date(),Session.getScriptTimeZone(),'yyyyMMdd_HHmmss') + '.json',
+    JSON.stringify(backup),
+    MimeType.PLAIN_TEXT
+  );
+  const token = Utilities.getUuid().replace(/-/g,'') + Utilities.getUuid().replace(/-/g,'');
+  PropertiesService.getScriptProperties().setProperty('BACKUP_DL_' + token,JSON.stringify({
+    fileId:file.getId(),
+    expiresAt:Date.now() + 10 * 60 * 1000
+  }));
+  return token;
+}
+
+function readBackupSheet_(sheetName,expectedHeaders,keyHeader) {
+  const sheet = getSheet_(sheetName,expectedHeaders);
+  const values = sheet.getDataRange().getValues();
+  if (!values.length) return [];
+  const headers = values[0].map(value => String(value || '').trim());
+  const keyIndex = headers.indexOf(keyHeader);
+  if (keyIndex < 0) throw new Error('عمود ' + keyHeader + ' غير موجود في ورقة ' + sheetName + '.');
+  return values.slice(1).filter(row => row[keyIndex] !== '' && row[keyIndex] !== null).map(row => {
+    const record = {};
+    headers.forEach((header,index) => {
+      if (header) record[header] = row[index] instanceof Date ? row[index].toISOString() : row[index];
+    });
+    return record;
+  });
+}
+
+function cleanupExpiredBackupFiles_() {
+  const properties = PropertiesService.getScriptProperties();
+  const all = properties.getProperties();
+  Object.keys(all).filter(key => key.indexOf('BACKUP_DL_') === 0).forEach(key => {
+    let item;
+    try {
+      item = JSON.parse(all[key]);
+    } catch (error) {
+      properties.deleteProperty(key);
+      return;
+    }
+    if (Number(item.expiresAt) > Date.now()) return;
+    properties.deleteProperty(key);
+    try {
+      DriveApp.getFileById(String(item.fileId || '')).setTrashed(true);
+    } catch (error) {
+      console.warn('تعذر تنظيف ملف النسخة المؤقت المنتهي.',error);
+    }
+  });
+}
+
+function downloadBackup_(token) {
+  const backupToken = String(token || '');
+  if (!/^[a-f0-9]{64}$/i.test(backupToken)) throw new Error('رابط تنزيل النسخة الاحتياطية غير صالح أو منتهي.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  let fileId;
+  try {
+    const properties = PropertiesService.getScriptProperties();
+    const key = 'BACKUP_DL_' + backupToken;
+    const raw = properties.getProperty(key);
+    if (!raw) throw new Error('انتهت صلاحية رابط النسخة الاحتياطية. ابدأ التصدير مرة أخرى.');
+    const item = JSON.parse(raw);
+    if (Number(item.expiresAt) <= Date.now()) {
+      properties.deleteProperty(key);
+      throw new Error('انتهت صلاحية رابط النسخة الاحتياطية. ابدأ التصدير مرة أخرى.');
+    }
+    fileId = String(item.fileId || '');
+    properties.deleteProperty(key);
+  } finally {
+    lock.releaseLock();
+  }
+  if (!fileId) throw new Error('ملف النسخة الاحتياطية غير موجود.');
+  const file = DriveApp.getFileById(fileId);
+  const backup = JSON.parse(file.getBlob().getDataAsString('UTF-8'));
+  file.setTrashed(true);
+  return {ok:true,backup};
+}
+
+function importBackup_(backup) {
+  if (!backup || backup.format !== BACKUP_FORMAT || Number(backup.schemaVersion) !== BACKUP_SCHEMA_VERSION) {
+    throw new Error('صيغة النسخة الاحتياطية غير مدعومة.');
+  }
+  const data = backup.data;
+  const requiredArrays = ['accounts','trips','extraDays','closeDays','settlements','clientLocations','settings'];
+  if (!data || requiredArrays.some(key => !Array.isArray(data[key]))) {
+    throw new Error('النسخة الاحتياطية ناقصة أو تالفة.');
+  }
+  validateBackupPayload_(data);
+
+  const counts = {
+    accounts:mergeBackupAccounts_(data.accounts),
+    trips:mergeBackupTable_(CONFIG.TRIPS_SHEET,TRIP_HEADERS,data.trips,'id',record => String(record.id || '')),
+    extraDays:mergeBackupTable_(CONFIG.EXTRA_DAYS_SHEET,EXTRA_HEADERS,data.extraDays,'id',record => String(record.id || '')),
+    closeDays:mergeBackupTable_(CONFIG.CLOSE_DAYS_SHEET,CLOSE_DAY_HEADERS,data.closeDays,'id',record => String(record.id || '')),
+    settlements:mergeBackupTable_(CONFIG.SETTLEMENTS_SHEET,SETTLEMENT_HEADERS,data.settlements,'id',record => String(record.id || '')),
+    clientLocations:mergeBackupTable_(CONFIG.CLIENT_LOCATIONS_SHEET,LOCATION_HEADERS,data.clientLocations,'id',record => String(record.id || '')),
+    settings:mergeBackupSettings_(data.settings)
+  };
+  invalidateCache_('accounts');
+  invalidateCache_('trips');
+  invalidateCache_('extraDays');
+  invalidateCache_('closeDays');
+  invalidateCache_('settlements');
+  invalidateCache_('clientLocations');
+  invalidateCache_('settings');
+  return counts;
+}
+
+function validateBackupPayload_(data) {
+  data.accounts.forEach(record => {
+    if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('يوجد حساب غير صالح في النسخة الاحتياطية.');
+    const phone = normalizePhone_(record.phone);
+    if (phone.length < 10 || !String(record.name || '').trim() || !['admin','rep'].includes(String(record.role || ''))) {
+      throw new Error('بيانات حساب غير صحيحة في النسخة الاحتياطية.');
+    }
+    if ((record.passwordHash && !record.passwordSalt) || (record.passwordSalt && !record.passwordHash)) {
+      throw new Error('بيانات حماية كلمة المرور غير مكتملة في حساب مستورد.');
+    }
+  });
+  [
+    ['trips','id'],
+    ['extraDays','id'],
+    ['closeDays','id'],
+    ['settlements','id'],
+    ['clientLocations','id'],
+    ['settings','key']
+  ].forEach(([name,key]) => {
+    data[name].forEach(record => {
+      if (!record || typeof record !== 'object' || Array.isArray(record) || !String(record[key] || '').trim()) {
+        throw new Error('يوجد سجل أو إعداد غير صالح في النسخة الاحتياطية: ' + name + '.');
+      }
+    });
+  });
+  data.settlements.forEach(record => {
+    try {
+      const expenses = JSON.parse(String(record.expensesJson || '[]'));
+      if (!Array.isArray(expenses)) throw new Error('invalid');
+    } catch (error) {
+      throw new Error('توجد بنود تسوية تالفة في النسخة الاحتياطية.');
+    }
+  });
+}
+
+function mergeBackupAccounts_(records) {
+  const sheet = getSheet_(CONFIG.ACCOUNTS_SHEET,ACCOUNT_HEADERS);
+  const values = sheet.getDataRange().getValues();
+  const headers = values[0].map(value => String(value || '').trim());
+  const phoneIndex = headers.indexOf('phone');
+  const hashIndex = headers.indexOf('passwordHash');
+  if (phoneIndex < 0 || hashIndex < 0) throw new Error('أعمدة الحسابات الأساسية غير موجودة.');
+  const existing = new Map();
+  values.slice(1).forEach((row,index) => {
+    const phone = normalizePhone_(row[phoneIndex]);
+    if (phone) existing.set(phone,{rowNumber:index+2,row});
+  });
+  const additions = [];
+  const incomingPhones = {};
+  const counts = {imported:0,skipped:0,updated:0};
+  records.forEach(record => {
+    if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('يوجد حساب غير صالح في النسخة الاحتياطية.');
+    const phone = normalizePhone_(record.phone);
+    const role = String(record.role || '');
+    if (phone.length < 10 || !String(record.name || '').trim() || !['admin','rep'].includes(role)) {
+      throw new Error('بيانات حساب غير صحيحة في النسخة الاحتياطية.');
+    }
+    if ((record.passwordHash && !record.passwordSalt) || (record.passwordSalt && !record.passwordHash)) {
+      throw new Error('بيانات حماية كلمة المرور غير مكتملة في حساب مستورد.');
+    }
+    if (incomingPhones[phone]) {
+      counts.skipped++;
+      return;
+    }
+    incomingPhones[phone] = true;
+    const existingAccount = existing.get(phone);
+    if (existingAccount) {
+      if (phone === CONFIG.PRIMARY_ADMIN_PHONE && !String(existingAccount.row[hashIndex] || '') && record.passwordHash) {
+        const row = existingAccount.row.slice();
+        headers.forEach((header,index) => {
+          if ((row[index] === '' || row[index] === null) && record[header] !== undefined) row[index] = backupCell_(record[header]);
+        });
+        if (row[hashIndex] !== existingAccount.row[hashIndex]) {
+          sheet.getRange(existingAccount.rowNumber,1,1,headers.length).setValues([row]);
+          counts.updated++;
+          return;
+        }
+      }
+      counts.skipped++;
+      return;
+    }
+    additions.push(headers.map(header => backupCell_(record[header])));
+    existing.set(phone,{rowNumber:0,row:[]});
+  });
+  if (additions.length) {
+    sheet.getRange(sheet.getLastRow()+1,1,additions.length,headers.length).setValues(additions);
+    counts.imported = additions.length;
+  }
+  return counts;
+}
+
+function mergeBackupSettings_(records) {
+  const sheet = getSheet_(CONFIG.SETTINGS_SHEET,SETTING_HEADERS);
+  const values = sheet.getDataRange().getValues();
+  const headers = values[0].map(value => String(value || '').trim());
+  const keyIndex = headers.indexOf('key');
+  const valueIndex = headers.indexOf('value');
+  if (keyIndex < 0 || valueIndex < 0) throw new Error('أعمدة الإعدادات غير موجودة.');
+  const existing = new Map();
+  values.slice(1).forEach((row,index) => {
+    const key = String(row[keyIndex] || '');
+    if (key) existing.set(key,{rowNumber:index+2,value:row[valueIndex]});
+  });
+  const additions = [];
+  const incomingKeys = {};
+  const counts = {imported:0,skipped:0,updated:0};
+  records.forEach(record => {
+    if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('يوجد إعداد غير صالح في النسخة الاحتياطية.');
+    const key = String(record.key || '').trim();
+    if (!key || key.length > 150) throw new Error('مفتاح إعداد غير صالح في النسخة الاحتياطية.');
+    if (incomingKeys[key]) {
+      counts.skipped++;
+      return;
+    }
+    incomingKeys[key] = true;
+    const current = existing.get(key);
+    if (current) {
+      const importedAllowance = key === 'defaultAllowance' ? Number(record.value) : NaN;
+      if (key === 'defaultAllowance' && Number(current.value) === CONFIG.DEFAULT_ALLOWANCE &&
+        Number.isFinite(importedAllowance) && importedAllowance >= 0) {
+        sheet.getRange(current.rowNumber,valueIndex+1).setValue(importedAllowance);
+        counts.updated++;
+      } else {
+        counts.skipped++;
+      }
+      return;
+    }
+    additions.push(headers.map(header => backupCell_(record[header])));
+    existing.set(key,{rowNumber:0,value:record.value});
+  });
+  if (additions.length) {
+    sheet.getRange(sheet.getLastRow()+1,1,additions.length,headers.length).setValues(additions);
+    counts.imported = additions.length;
+  }
+  return counts;
+}
+
+function mergeBackupTable_(sheetName,expectedHeaders,records,keyHeader,keyForRecord) {
+  const sheet = getSheet_(sheetName,expectedHeaders);
+  const values = sheet.getDataRange().getValues();
+  const headers = values[0].map(value => String(value || '').trim());
+  const keyIndex = headers.indexOf(keyHeader);
+  if (keyIndex < 0) throw new Error('عمود ' + keyHeader + ' غير موجود في ورقة ' + sheetName + '.');
+  const ownerIndex = headers.indexOf('ownerPhone');
+  const dateIndex = headers.indexOf('date');
+  const existing = new Set();
+  values.slice(1).forEach(row => {
+    const key = String(row[keyIndex] || '');
+    if (key) existing.add(key);
+    if (sheetName === CONFIG.TRIPS_SHEET && ownerIndex >= 0 && dateIndex >= 0) {
+      existing.add('trip-date:' + normalizePhone_(row[ownerIndex]) + ':' + formatDate_(row[dateIndex]));
+    }
+  });
+  const incomingKeys = new Set();
+  const additions = [];
+  let skipped = 0;
+  records.forEach(record => {
+    if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('يوجد سجل غير صالح في ورقة ' + sheetName + '.');
+    const key = keyForRecord(record);
+    if (!key) throw new Error('يوجد سجل بلا معرّف في ورقة ' + sheetName + '.');
+    const duplicateKeys = [key];
+    if (sheetName === CONFIG.TRIPS_SHEET) {
+      duplicateKeys.push('trip-date:' + normalizePhone_(record.ownerPhone) + ':' + String(record.date || '').slice(0,10));
+    }
+    if (duplicateKeys.some(value => existing.has(value) || incomingKeys.has(value))) {
+      skipped++;
+      return;
+    }
+    duplicateKeys.forEach(value => incomingKeys.add(value));
+    additions.push(headers.map(header => backupCell_(record[header])));
+  });
+  if (additions.length) {
+    sheet.getRange(sheet.getLastRow()+1,1,additions.length,headers.length).setValues(additions);
+  }
+  return {imported:additions.length,skipped,updated:0};
+}
+
+function backupCell_(value) {
+  if (value === undefined || value === null) return '';
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'object') return JSON.stringify(value);
+  return value;
 }
 
 function saveProofImage_(dataUrl,name,type,folderName) {

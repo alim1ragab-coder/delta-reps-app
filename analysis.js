@@ -25,9 +25,18 @@
     }
   }
 
+  const parsedNum = (id) => {
+    const raw = String($(id)?.value || "").trim();
+    if (!raw) return 0;
+    const normalized = raw
+      .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
+      .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
+      .replace(/[٫]/g, ".");
+    return Number(normalized);
+  };
   const num = (id) => {
-    const v = Number($(id)?.value);
-    return Number.isFinite(v) ? v : 0;
+    const value = parsedNum(id);
+    return Number.isFinite(value) ? value : 0;
   };
 
   const rawText = (id) => String($(id)?.value || "").trim();
@@ -62,6 +71,11 @@
     const beforeRaw = rawText("labBeforeBoil");
     const afterRaw = rawText("labAfterBoil");
     const sedimentRaw = rawText("labSedimentWeight");
+
+    const numericIds = ["labAcids", "labEmptyWeight", "labBeforeBoil", "labAfterBoil", "labSedimentWeight"];
+    if (numericIds.some((id) => rawText(id) && !Number.isFinite(parsedNum(id)))) {
+      return "أدخل الأوزان ونسبة الأحماض بأرقام صحيحة.";
+    }
 
     const acids = num("labAcids");
     const emptyWeight = num("labEmptyWeight");

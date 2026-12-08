@@ -8,7 +8,7 @@
   <title>مشغلي الحركة | TAGADDOD</title>
   <link rel="icon" href="icon.png" type="image/png">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="styles.css?v=tagaddod-v14">
+  <link rel="stylesheet" href="styles.css?v=tagaddod-v15">
 </head>
 <body>
   <div id="appSplash" class="app-splash" role="dialog" aria-label="شاشة بدء التطبيق">
@@ -78,7 +78,6 @@
   </div>
 
   <datalist id="savedPlacesList"></datalist>
-  <datalist id="savedClientsList"></datalist>
 
   <main>
     <section id="authSection" class="panel auth-panel hidden">
@@ -261,7 +260,12 @@
           <form id="closeDayForm" class="form-grid close-day-form">
             <label>التاريخ<input id="closeDayDate" type="date" required></label>
             <label id="closeDayRepLabel" class="admin-only hidden">اسم المندوب<select id="closeDayRepSelect"></select></label>
-            <label>اسم التاجر<input id="closeDayClient" type="text" list="savedClientsList" required placeholder="اسم التاجر"></label>
+            <label>اسم التاجر
+              <div class="client-autocomplete">
+                <input id="closeDayClient" type="text" required placeholder="اسم التاجر" autocomplete="off" autocapitalize="off" spellcheck="false">
+                <div class="client-autocomplete-list hidden" role="listbox"></div>
+              </div>
+            </label>
             <label>الكمية المستلمة<input id="closeDayReceivedQty" type="number" min="0" step="1" required inputmode="numeric"></label>
             <label>الكمية النازلة في الأوردر<input id="closeDayOrderQty" type="number" min="0" step="1" required inputmode="numeric"></label>
             <label>العربية<input id="closeDayVehicle" type="text" required placeholder="اسم أو رقم العربية"></label>
@@ -302,10 +306,13 @@
 
           <form id="labAnalysisForm" class="lab-meta-grid">
             <label>اسم العميل
-              <input id="labClientName" type="text" placeholder="اسم العميل" autocomplete="off">
+              <div class="client-autocomplete">
+                <input id="labClientName" type="text" placeholder="اسم العميل" autocomplete="off" autocapitalize="off" spellcheck="false">
+                <div class="client-autocomplete-list hidden" role="listbox"></div>
+              </div>
             </label>
             <label>الأحماض (%)
-              <input id="labAcids" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+              <input id="labAcids" type="text" inputmode="decimal" placeholder="0">
             </label>
           </form>
 
@@ -313,19 +320,19 @@
             <div class="lab-weights-grid">
               <label class="lab-box-card">
                 <span>وزن البيكر فارغ</span>
-                <input id="labEmptyWeight" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+                <input id="labEmptyWeight" type="text" inputmode="decimal" placeholder="0">
               </label>
               <label class="lab-box-card">
                 <span>وزن البيكر مليان</span>
-                <input id="labBeforeBoil" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+                <input id="labBeforeBoil" type="text" inputmode="decimal" placeholder="0">
               </label>
               <label class="lab-box-card">
                 <span>وزن البيكر بعد الغليان</span>
-                <input id="labAfterBoil" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+                <input id="labAfterBoil" type="text" inputmode="decimal" placeholder="0">
               </label>
               <label class="lab-box-card">
                 <span>وزن الرواسب في البيكر</span>
-                <input id="labSedimentWeight" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+                <input id="labSedimentWeight" type="text" inputmode="decimal" placeholder="0">
               </label>
             </div>
           </div>
@@ -385,7 +392,12 @@
             <label>تاريخ الرحلة<input id="tripDate" type="date" required></label>
             <label>المندوب<select id="tripRepSelect" required></select></label>
             <label>المكان / المحافظة<input id="tripPlace" type="text" list="savedPlacesList" required placeholder="اختر أو اكتب المكان أو المحافظة"></label>
-            <label>اسم العميل<input id="tripClient" type="text" list="savedClientsList" required placeholder="اختر أو اكتب اسم العميل"></label>
+            <label>اسم العميل
+              <div class="client-autocomplete">
+                <input id="tripClient" type="text" required placeholder="اختر أو اكتب اسم العميل" autocomplete="off" autocapitalize="off" spellcheck="false">
+                <div class="client-autocomplete-list hidden" role="listbox"></div>
+              </div>
+            </label>
             <label>بدل السفر (جنيه - ثابت)<input id="tripAllowance" type="number" min="0" step="0.01" readonly required title="يتم تحديد قيمة البدل من حساب المشرف فقط"></label>
             <button type="submit" class="primary">حفظ بدل السفر</button>
           </form>
@@ -422,7 +434,12 @@
           <h2>حفظ موقع عميل جديد</h2>
           <p class="muted">احفظ موقع العميل عبر GPS أثناء تواجدك عنده أو بلصق رابط Google Maps ليظهر لأي مندوب جديد.</p>
           <form id="locationForm" class="form-grid">
-            <label>اسم العميل<input id="locClientName" type="text" list="savedClientsList" maxlength="150" required placeholder="اسم العميل أو المصنع"></label>
+            <label>اسم العميل
+              <div class="client-autocomplete">
+                <input id="locClientName" type="text" maxlength="150" required placeholder="اسم العميل أو المصنع" autocomplete="off" autocapitalize="off" spellcheck="false">
+                <div class="client-autocomplete-list hidden" role="listbox"></div>
+              </div>
+            </label>
             <label>المنطقة / المحافظة<input id="locPlace" type="text" list="savedPlacesList" maxlength="150" placeholder="مثال: طنطا / كفر الشيخ"></label>
             <label>رابط خرائط جوجل (Google Maps)
               <input id="locMapsUrl" type="url" dir="ltr" placeholder="https://maps.google.com/?q=...">
@@ -540,7 +557,7 @@
             </div>
             <p id="recordsSummary" class="summary-text">سجل الرحلات</p>
             <div class="table-wrap trip-horizontal-wrap">
-              <table>
+              <table class="trip-records-table">
                 <thead><tr><th>الطابع الزمني</th><th>التاريخ</th><th>المندوب</th><th>المكان</th><th>العميل</th><th>بدل السفر</th><th>إجراء</th></tr></thead>
                 <tbody id="recordsBody"></tbody>
               </table>
@@ -798,6 +815,15 @@
           </form>
         </div>
         <div class="panel">
+          <h2>نسخ احتياطي واستعادة البيانات</h2>
+          <p class="muted">صدّر بيانات Google Sheets لاستعادتها في نظام آخر. الاستيراد يدمج الحسابات والسجلات غير الموجودة فقط ولا يستبدل البيانات الحالية. زامِن الطلبات المعلّقة على أجهزة المندوبين أولًا؛ النسخة تشمل روابط الإثبات المسجلة ولا تنقل ملفات الصور من Drive. يحتوي الملف بيانات مالية وشخصية وبصمات كلمات المرور، فاحتفظ به في مكان آمن.</p>
+          <div class="actions-row">
+            <button id="exportBackupBtn" class="secondary" type="button">تصدير نسخة احتياطية</button>
+            <button id="importBackupBtn" class="secondary" type="button">استيراد نسخة احتياطية</button>
+            <input id="importBackupInput" class="hidden" type="file" accept=".json,application/json">
+          </div>
+        </div>
+        <div class="panel">
           <h2>الحسابات المسجلة</h2>
           <ul id="repsList" class="reps-list"></ul>
         </div>
@@ -811,8 +837,8 @@
   </main>
 
   <footer>Designed &amp; Structured by ALI RAGAB - TAGADDOD</footer>
-  <script defer src="analysis.js?v=tagaddod-v4"></script>
-  <script defer src="app.js?v=tagaddod-v18"></script>
+  <script defer src="analysis.js?v=tagaddod-v5"></script>
+  <script defer src="app.js?v=tagaddod-v22"></script>
   <script>
     (function () {
       const splash = document.getElementById("appSplash");
